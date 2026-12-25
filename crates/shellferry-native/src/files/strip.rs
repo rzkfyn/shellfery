@@ -108,7 +108,7 @@ impl FilesPane {
                     },
                 )
                 .selected(trees)
-                .when(trees, |b| b.text_color(rgb(theme::ACCENT)))
+                .when(trees, |b| b.text_color(rgb(ui.accent)))
                 .on_click(cx.listener(|_, _, _, cx| {
                     settings::update(cx, |s| s.sftp_show_trees = !s.sftp_show_trees);
                     cx.notify();
@@ -126,7 +126,7 @@ impl FilesPane {
                     },
                 )
                 .selected(sync)
-                .when(sync, |b| b.text_color(rgb(theme::SUCCESS)))
+                .when(sync, |b| b.text_color(rgb(ui.success)))
                 .on_click(cx.listener(|this, _, _, cx| {
                     settings::update(cx, |s| s.sftp_sync_to_terminal = !s.sftp_sync_to_terminal);
                     this.auto_cd(cx);
@@ -154,6 +154,7 @@ impl FilesPane {
     }
 
     fn render_bookmarks(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = theme::current(cx).ui;
         let view = cx.weak_entity();
         Popover::new("bookmarks")
             .anchor(Anchor::TopLeft)
@@ -165,13 +166,14 @@ impl FilesPane {
             .trigger(
                 strip_button("bookmarks-button", IconName::Bookmark, "SFTP Bookmarks")
                     .selected(self.bookmarks_open)
-                    .text_color(rgb(theme::WARNING)),
+                    .text_color(rgb(ui.warning)),
             )
             .content(move |_, _, cx| bookmark_list(view.clone(), cx))
     }
 }
 
 fn bookmark_list(view: WeakEntity<FilesPane>, cx: &App) -> Div {
+    let ui = theme::current(cx).ui;
     let session = state::read(cx).active_session();
     let bookmarks = session.map(|s| s.bookmarks.clone()).unwrap_or_default();
     let connected = session.is_some();
@@ -229,11 +231,7 @@ fn bookmark_list(view: WeakEntity<FilesPane>, cx: &App) -> Div {
         .w(px(240.))
         .gap_1()
         .text_size(px(12.))
-        .child(
-            div()
-                .text_color(rgb(theme::TEXT_MUTED))
-                .child("SFTP BOOKMARKS"),
-        )
+        .child(div().text_color(rgb(ui.text_muted)).child("SFTP BOOKMARKS"))
         .child(
             Button::new("bookmark-current")
                 .ghost()
@@ -249,7 +247,7 @@ fn bookmark_list(view: WeakEntity<FilesPane>, cx: &App) -> Div {
             d.child(
                 div()
                     .py_2()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(ui.text_muted))
                     .child("No bookmarks saved for this host yet"),
             )
         })

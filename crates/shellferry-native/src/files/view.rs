@@ -11,6 +11,15 @@ use super::dnd::DragFiles;
 use super::{FilesPane, Side};
 use crate::common::theme;
 
+/// The remote side's blue, which the presets have no colour for.
+pub(super) fn sky(cx: &App) -> u32 {
+    if theme::current(cx).light {
+        0x0369a1
+    } else {
+        0x38bdf8
+    }
+}
+
 /// A small icon button; its tooltip is also its accessible name.
 pub(super) fn icon_button(id: impl Into<ElementId>, icon: IconName, label: &'static str) -> Button {
     Button::new(id)
@@ -42,40 +51,38 @@ pub(super) fn offline(cx: &App) -> Div {
                 .bg(rgb(ui.app))
                 .border_1()
                 .border_color(rgb(ui.line))
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(ui.text_muted))
                 .child(Icon::new(IconName::CloudOff).size_5()),
         )
-        .child(
-            div()
-                .text_color(rgb(theme::TEXT_DIM))
-                .child("Remote Offline"),
-        )
+        .child(div().text_color(rgb(ui.text_dim)).child("Remote Offline"))
         .child(
             div()
                 .text_center()
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(ui.text_muted))
                 .child("Connect to an active SSH profile to browse remote filesystem."),
         )
 }
 
-pub(super) fn message(text: &'static str) -> Div {
+pub(super) fn message(text: &'static str, cx: &App) -> Div {
+    let ui = theme::current(cx).ui;
     div()
         .flex()
         .flex_1()
         .items_center()
         .justify_center()
         .font_family("monospace")
-        .text_color(rgb(theme::TEXT_MUTED))
+        .text_color(rgb(ui.text_muted))
         .child(text)
 }
 
-pub(super) fn error_box(error: String) -> Div {
+pub(super) fn error_box(error: String, cx: &App) -> Div {
+    let ui = theme::current(cx).ui;
     div()
         .flex_1()
         .min_w_0()
         .max_h(px(80.))
         .overflow_hidden()
-        .text_color(rgb(0xfda4af))
+        .text_color(rgb(ui.danger))
         .child(error)
 }
 
@@ -150,10 +157,10 @@ impl FilesPane {
                         .gap_2()
                         .px_2()
                         .py_1()
-                        .bg(rgb(0x2a0f17))
+                        .bg(rgba((ui.danger << 8) | 0x1f))
                         .border_b_1()
-                        .border_color(rgb(0x9f1239))
-                        .child(error_box(error))
+                        .border_color(rgb(ui.danger))
+                        .child(error_box(error, cx))
                         .child(
                             icon_button("dismiss-error", IconName::X, "Dismiss error").on_click(
                                 cx.listener(move |this, _, _, cx| {
@@ -175,8 +182,8 @@ impl FilesPane {
                     .justify_center()
                     .border_2()
                     .border_dashed()
-                    .border_color(rgb(theme::ACCENT))
-                    .bg(rgba(0x1e1b4b66))
+                    .border_color(rgb(ui.accent))
+                    .bg(rgba((ui.primary << 8) | 0x33))
                     .group_drag_over::<DragFiles>(group.clone(), |s| s.visible())
                     .group_drag_over::<ExternalPaths>(group, |s| s.visible())
                     .child(
@@ -188,7 +195,7 @@ impl FilesPane {
                             .rounded_md()
                             .bg(rgb(ui.app))
                             .border_1()
-                            .border_color(rgb(theme::ACCENT))
+                            .border_color(rgb(ui.accent))
                             .child(Icon::new(IconName::ArrowDownToLine).size_4())
                             .child(banner),
                     ),
@@ -211,8 +218,8 @@ impl FilesPane {
             )
         };
         let (title, dot) = match side {
-            Side::Local => ("Local Machine", theme::ACCENT),
-            Side::Remote => ("Remote SFTP", 0x38bdf8),
+            Side::Local => ("Local Machine", ui.accent),
+            Side::Remote => ("Remote SFTP", sky(cx)),
         };
         div()
             .flex()
@@ -225,7 +232,7 @@ impl FilesPane {
             .bg(rgb(ui.app))
             .border_b_1()
             .border_color(rgb(ui.line))
-            .text_color(rgb(theme::TEXT_DIM))
+            .text_color(rgb(ui.text_dim))
             .child(
                 div()
                     .flex()
@@ -248,7 +255,7 @@ impl FilesPane {
                     .items_center()
                     .gap_2()
                     .when(selected > 0, |d| {
-                        d.child(div().text_color(rgb(0xa5b4fc)).child(if narrow {
+                        d.child(div().text_color(rgb(ui.accent)).child(if narrow {
                             selected.to_string()
                         } else {
                             format!("{selected} selected")
@@ -282,7 +289,7 @@ impl FilesPane {
                         d.child(
                             div()
                                 .font_family("monospace")
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(ui.text_muted))
                                 .child(count),
                         )
                     }),
@@ -310,7 +317,7 @@ impl FilesPane {
             }))
             .child(
                 div()
-                    .text_color(rgb(theme::ACCENT))
+                    .text_color(rgb(ui.accent))
                     .child(Icon::new(IconName::Search).size_4()),
             )
             .child(
@@ -323,7 +330,7 @@ impl FilesPane {
             .when(!pane.filter.is_empty(), |d| {
                 d.child(
                     div()
-                        .text_color(rgb(theme::ACCENT))
+                        .text_color(rgb(ui.accent))
                         .child(format!("{} found", pane.visible.len())),
                 )
             })

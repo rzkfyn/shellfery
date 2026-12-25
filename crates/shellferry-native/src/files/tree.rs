@@ -235,7 +235,8 @@ impl Tree {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let hover = theme::current(cx).ui.hover;
+        let ui = theme::current(cx).ui;
+        let hover = ui.hover;
         let focused = self.focus.is_focused(window);
         let rows = self.rows();
         range
@@ -269,13 +270,14 @@ impl Tree {
                         .border_1()
                         .border_color(transparent_black())
                         .when(focused && ix == self.cursor, |d| {
-                            d.border_color(rgb(theme::ACCENT))
+                            d.border_color(rgb(ui.accent))
                         })
                         .cursor_pointer()
-                        .text_color(rgb(theme::TEXT_DIM))
+                        .text_color(rgb(ui.text_dim))
                         .map(|d| {
                             if current {
-                                d.bg(rgba(0x4f46e54d)).text_color(rgb(0xc7d2fe))
+                                d.bg(rgba((ui.primary << 8) | 0x4d))
+                                    .text_color(rgb(ui.text))
                             } else {
                                 d.hover(|s| s.bg(rgb(hover)))
                             }
@@ -293,7 +295,7 @@ impl Tree {
                             }),
                         ))
                         .child(
-                            div().text_color(rgb(theme::WARNING)).child(
+                            div().text_color(rgb(ui.warning)).child(
                                 Icon::new(if open {
                                     IconName::FolderOpen
                                 } else {
@@ -339,7 +341,7 @@ impl Render for Tree {
                     .bg(rgb(ui.app))
                     .border_b_1()
                     .border_color(rgb(ui.line))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(ui.text_muted))
                     .child("DIRECTORY TREE")
                     .child(
                         icon_button(
@@ -356,7 +358,7 @@ impl Render for Tree {
                         .px_2()
                         .max_h(px(48.))
                         .overflow_hidden()
-                        .text_color(rgb(theme::DANGER))
+                        .text_color(rgb(ui.danger))
                         .child(error),
                 )
             })

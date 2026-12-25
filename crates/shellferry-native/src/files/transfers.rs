@@ -14,6 +14,7 @@ use shellferry_core::sftp;
 
 use super::queue::{finished, Batch, Cancel, Item, Queue};
 use super::view::icon_button;
+use super::view::sky;
 use crate::common::events::{self, AppEvent};
 use crate::common::state::{self, Status};
 use crate::common::{jobs, theme};
@@ -211,9 +212,9 @@ impl Transfers {
             .filter_map(|ix| {
                 let item = self.queue.items.get(ix)?;
                 let (arrow, color) = if item.upload {
-                    (IconName::ArrowUpRight, theme::SUCCESS)
+                    (IconName::ArrowUpRight, ui.success)
                 } else {
-                    (IconName::ArrowDownRight, 0x38bdf8)
+                    (IconName::ArrowDownRight, sky(cx))
                 };
                 let note = match item.status {
                     TransferStatus::Pending => "Queued".to_string(),
@@ -221,9 +222,9 @@ impl Transfers {
                     _ => format!("{:.0}%", item.percent),
                 };
                 let bar = match item.status {
-                    TransferStatus::Completed => theme::SUCCESS,
-                    TransferStatus::Failed => theme::DANGER,
-                    _ => theme::ACCENT,
+                    TransferStatus::Completed => ui.success,
+                    TransferStatus::Failed => ui.danger,
+                    _ => ui.accent,
                 };
                 let (id, name) = (item.id.clone(), item.name.clone());
                 let error = item.error.clone().unwrap_or_else(|| "unknown error".into());
@@ -254,7 +255,7 @@ impl Transfers {
                                 .child(
                                     div()
                                         .flex_shrink_0()
-                                        .text_color(rgb(theme::TEXT_MUTED))
+                                        .text_color(rgb(ui.text_muted))
                                         .child(note),
                                 ),
                         )
@@ -269,13 +270,13 @@ impl Transfers {
                         .map(|d| match item.status {
                             TransferStatus::Completed => d.child(
                                 div()
-                                    .text_color(rgb(theme::SUCCESS))
+                                    .text_color(rgb(ui.success))
                                     .child(Icon::new(IconName::Check).size_4()),
                             ),
                             TransferStatus::Failed => d.child(
                                 div()
                                     .id("failed")
-                                    .text_color(rgb(theme::DANGER))
+                                    .text_color(rgb(ui.danger))
                                     .tooltip(move |window, cx| {
                                         Tooltip::new(format!("Failed: {error}")).build(window, cx)
                                     })
@@ -283,7 +284,7 @@ impl Transfers {
                             ),
                             TransferStatus::Cancelled => d.child(
                                 div()
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(ui.text_muted))
                                     .child(Icon::new(IconName::Ban).size_4()),
                             ),
                             _ => d.child(
@@ -347,7 +348,7 @@ impl Render for Transfers {
                     .bg(rgb(ui.app))
                     .border_b_1()
                     .border_color(rgb(ui.line))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(ui.text_muted))
                     .child(
                         div()
                             .flex()
@@ -356,15 +357,15 @@ impl Render for Transfers {
                             .gap_2()
                             .whitespace_nowrap()
                             .when(width == px(0.) || width > px(520.), |d| {
-                                d.child(div().text_color(rgb(theme::TEXT)).child("FILE TRANSFERS"))
+                                d.child(div().text_color(rgb(ui.text)).child("FILE TRANSFERS"))
                             })
                             .when(active > 0, |d| {
                                 d.child(
                                     div()
                                         .px_1()
                                         .rounded_md()
-                                        .bg(rgba(0x6366f133))
-                                        .text_color(rgb(0xa5b4fc))
+                                        .bg(rgba((ui.accent << 8) | 0x33))
+                                        .text_color(rgb(ui.accent))
                                         .child(format!("{active} active")),
                                 )
                             })
@@ -381,7 +382,7 @@ impl Render for Transfers {
                                         .ghost()
                                         .xsmall()
                                         .label("Cancel All")
-                                        .text_color(rgb(theme::DANGER))
+                                        .text_color(rgb(ui.danger))
                                         .on_click(
                                             cx.listener(|this, _, _, cx| this.cancel_all(cx)),
                                         ),

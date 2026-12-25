@@ -3,6 +3,8 @@
 use gpui_kit::assets::IconName;
 use shellferry_core::models::FileEntry;
 
+use crate::common::theme::UiColors;
+
 use super::paths;
 
 pub fn bytes(bytes: u64) -> String {
@@ -48,9 +50,9 @@ pub fn date_long(secs: Option<u64>) -> String {
 }
 
 /// Icon and its colour.
-pub fn icon(entry: &FileEntry) -> (IconName, u32) {
+pub fn icon(entry: &FileEntry, ui: &UiColors) -> (IconName, u32) {
     if entry.is_dir {
-        return (IconName::Folder, 0xfbbf24);
+        return (IconName::Folder, ui.warning);
     }
     let ext = paths::split_name(&entry.name)
         .1
@@ -59,10 +61,10 @@ pub fn icon(entry: &FileEntry) -> (IconName, u32) {
         .unwrap_or_default()
         .to_ascii_lowercase();
     match ext.as_str() {
-        "zip" | "tar" | "gz" | "bz2" | "7z" | "rar" => (IconName::Archive, 0xfb7185),
+        "zip" | "tar" | "gz" | "bz2" | "7z" | "rar" => (IconName::Archive, ui.danger),
         "js" | "ts" | "tsx" | "jsx" | "rs" | "py" | "json" | "html" | "css" | "go" | "c"
-        | "cpp" => (IconName::FileCode, 0x818cf8),
-        _ => (IconName::File, 0x94a3b8),
+        | "cpp" => (IconName::FileCode, ui.accent),
+        _ => (IconName::File, ui.text_muted),
     }
 }
 
