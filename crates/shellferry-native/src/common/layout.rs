@@ -41,7 +41,8 @@ pub struct Layout {
 
 impl Layout {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.observe(&state::entity(cx), |_, _, cx| cx.notify()).detach();
+        cx.observe(&state::entity(cx), |_, _, cx| cx.notify())
+            .detach();
         Self {
             header: cx.new(|cx| Header::new(window, cx)),
             status_bar: cx.new(|cx| StatusBar::new(window, cx)),
@@ -132,7 +133,11 @@ impl Layout {
                         .py_2()
                         .text_size(px(11.))
                         .cursor_pointer()
-                        .text_color(rgb(if selected { theme::TEXT } else { theme::TEXT_DIM }))
+                        .text_color(rgb(if selected {
+                            theme::TEXT
+                        } else {
+                            theme::TEXT_DIM
+                        }))
                         .when(selected, |d| d.bg(rgb(ui.hover)))
                         .hover(|d| d.bg(rgb(ui.surface)))
                         .child(label)

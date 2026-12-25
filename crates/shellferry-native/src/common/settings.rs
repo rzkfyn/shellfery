@@ -108,9 +108,8 @@ pub fn flush() {
     let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let pending = PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
     let Some(json) = pending else { return };
-    let written = file().and_then(|path| {
-        paths::write_atomic(&path, json.as_bytes()).map_err(|e| e.to_string())
-    });
+    let written = file()
+        .and_then(|path| paths::write_atomic(&path, json.as_bytes()).map_err(|e| e.to_string()));
     if let Err(e) = written {
         eprintln!("[ShellFerry] could not save settings: {e}");
     }
@@ -151,7 +150,8 @@ mod tests {
     #[test]
     fn missing_fields_take_the_defaults_and_names_match_the_web_app() {
         let settings: Settings =
-            serde_json::from_str(r#"{"defaultViewMode":"sftp","sftpShowHiddenFiles":false}"#).unwrap();
+            serde_json::from_str(r#"{"defaultViewMode":"sftp","sftpShowHiddenFiles":false}"#)
+                .unwrap();
         assert_eq!(settings.default_view_mode, ViewMode::Sftp);
         assert!(!settings.sftp_show_hidden_files);
         assert_eq!(settings.scrollback, Settings::default().scrollback);

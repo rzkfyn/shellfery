@@ -47,7 +47,13 @@ pub const PRESETS: [Preset; 5] = [
     Preset {
         id: "midnight",
         name: "Midnight (Default)",
-        ui: UiColors { app: 0x11111a, surface: 0x1e1e2d, surface_subtle: 0x181824, hover: 0x252538, line: 0x2a2b38 },
+        ui: UiColors {
+            app: 0x11111a,
+            surface: 0x1e1e2d,
+            surface_subtle: 0x181824,
+            hover: 0x252538,
+            line: 0x2a2b38,
+        },
         terminal: TerminalColors {
             background: 0x13131d,
             foreground: 0xe2e8f0,
@@ -62,7 +68,13 @@ pub const PRESETS: [Preset; 5] = [
     Preset {
         id: "dracula",
         name: "Dracula",
-        ui: UiColors { app: 0x21222c, surface: 0x282a36, surface_subtle: 0x1e1f29, hover: 0x343746, line: 0x44475a },
+        ui: UiColors {
+            app: 0x21222c,
+            surface: 0x282a36,
+            surface_subtle: 0x1e1f29,
+            hover: 0x343746,
+            line: 0x44475a,
+        },
         terminal: TerminalColors {
             background: 0x282a36,
             foreground: 0xf8f8f2,
@@ -77,7 +89,13 @@ pub const PRESETS: [Preset; 5] = [
     Preset {
         id: "one-dark",
         name: "One Dark",
-        ui: UiColors { app: 0x1e2227, surface: 0x282c34, surface_subtle: 0x21252b, hover: 0x2c313a, line: 0x3e4451 },
+        ui: UiColors {
+            app: 0x1e2227,
+            surface: 0x282c34,
+            surface_subtle: 0x21252b,
+            hover: 0x2c313a,
+            line: 0x3e4451,
+        },
         terminal: TerminalColors {
             background: 0x1e222a,
             foreground: 0xabb2bf,
@@ -92,7 +110,13 @@ pub const PRESETS: [Preset; 5] = [
     Preset {
         id: "nord",
         name: "Nord",
-        ui: UiColors { app: 0x242933, surface: 0x2e3440, surface_subtle: 0x2b303c, hover: 0x3b4252, line: 0x434c5e },
+        ui: UiColors {
+            app: 0x242933,
+            surface: 0x2e3440,
+            surface_subtle: 0x2b303c,
+            hover: 0x3b4252,
+            line: 0x434c5e,
+        },
         terminal: TerminalColors {
             background: 0x2e3440,
             foreground: 0xd8dee9,
@@ -107,7 +131,13 @@ pub const PRESETS: [Preset; 5] = [
     Preset {
         id: "solarized-dark",
         name: "Solarized Dark",
-        ui: UiColors { app: 0x00212b, surface: 0x073642, surface_subtle: 0x002b36, hover: 0x0e4352, line: 0x0e4a5a },
+        ui: UiColors {
+            app: 0x00212b,
+            surface: 0x073642,
+            surface_subtle: 0x002b36,
+            hover: 0x0e4352,
+            line: 0x0e4a5a,
+        },
         terminal: TerminalColors {
             background: 0x002b36,
             foreground: 0x839496,

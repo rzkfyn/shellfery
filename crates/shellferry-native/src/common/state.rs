@@ -103,9 +103,17 @@ impl Global for Core {}
 
 pub fn init(cx: &mut App) {
     let view = settings::get(cx).default_view_mode;
-    let state = cx.new(|_| AppState { sessions: Vec::new(), active: None, view, panel: None });
+    let state = cx.new(|_| AppState {
+        sessions: Vec::new(),
+        active: None,
+        view,
+        panel: None,
+    });
     cx.set_global(GlobalState(state));
-    cx.set_global(Core { sessions: SessionManager::new(), vault: Arc::new(VaultState::new()) });
+    cx.set_global(Core {
+        sessions: SessionManager::new(),
+        vault: Arc::new(VaultState::new()),
+    });
 }
 
 pub fn entity(cx: &App) -> Entity<AppState> {
@@ -210,7 +218,12 @@ mod tests {
 
     #[test]
     fn closing_the_active_tab_falls_back_to_the_first_one() {
-        let mut state = AppState { sessions: Vec::new(), active: None, view: ViewMode::Terminal, panel: None };
+        let mut state = AppState {
+            sessions: Vec::new(),
+            active: None,
+            view: ViewMode::Terminal,
+            panel: None,
+        };
         state.upsert(session("a"), ViewMode::Split);
         state.upsert(session("b"), ViewMode::Sftp);
         assert_eq!((state.view, state.sessions.len()), (ViewMode::Sftp, 2));

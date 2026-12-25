@@ -19,9 +19,9 @@ fn main() {
     // First: everything below reads or writes under it.
     paths::set_identifier(IDENTIFIER);
 
-    let instance = match paths::config_dir().and_then(|dir| {
-        single_instance::acquire(&dir).map_err(|e| e.to_string())
-    }) {
+    let instance = match paths::config_dir()
+        .and_then(|dir| single_instance::acquire(&dir).map_err(|e| e.to_string()))
+    {
         Ok(Some(instance)) => Some(instance),
         Ok(None) => return,
         // Better two windows than none.

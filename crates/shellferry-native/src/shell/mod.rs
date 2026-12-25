@@ -15,7 +15,8 @@ pub struct Header {}
 
 impl Header {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.observe(&state::entity(cx), |_, _, cx| cx.notify()).detach();
+        cx.observe(&state::entity(cx), |_, _, cx| cx.notify())
+            .detach();
         Self {}
     }
 }
@@ -111,21 +112,25 @@ impl Render for Dashboard {
             .child("Dashboard")
             // Until there is a connection form: lists a tab without connecting, so the
             // workspace regions can be seen.
-            .child(Button::new("preview").label("Preview workspace").on_click(|_, _, cx| {
-                let mut session = Session::new(SessionConfig {
-                    id: Some("preview".into()),
-                    name: "Preview".into(),
-                    host: String::new(),
-                    port: 22,
-                    username: String::new(),
-                    auth_type: AuthType::Password,
-                    password: None,
-                    private_key_path: None,
-                    passphrase: None,
-                });
-                session.status = Status::Disconnected;
-                let view = settings::get(cx).default_view_mode;
-                state::update(cx, |s| s.upsert(session, view));
-            }))
+            .child(
+                Button::new("preview")
+                    .label("Preview workspace")
+                    .on_click(|_, _, cx| {
+                        let mut session = Session::new(SessionConfig {
+                            id: Some("preview".into()),
+                            name: "Preview".into(),
+                            host: String::new(),
+                            port: 22,
+                            username: String::new(),
+                            auth_type: AuthType::Password,
+                            password: None,
+                            private_key_path: None,
+                            passphrase: None,
+                        });
+                        session.status = Status::Disconnected;
+                        let view = settings::get(cx).default_view_mode;
+                        state::update(cx, |s| s.upsert(session, view));
+                    }),
+            )
     }
 }

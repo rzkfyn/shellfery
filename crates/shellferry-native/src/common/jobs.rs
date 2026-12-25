@@ -21,7 +21,9 @@ pub fn run<V: 'static, T: Send + 'static>(
     let sender = result.clone();
     std::thread::spawn(move || sender.send(work()));
     cx.spawn_in(window, async move |view, cx| {
-        let Some(value) = result.recv().await.pop() else { return };
+        let Some(value) = result.recv().await.pop() else {
+            return;
+        };
         let _ = view.update_in(cx, |view, window, cx| done(view, value, window, cx));
     })
     .detach();

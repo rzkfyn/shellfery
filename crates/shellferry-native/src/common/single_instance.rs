@@ -25,7 +25,10 @@ pub fn acquire(dir: &Path) -> std::io::Result<Option<Instance>> {
     match lock.try_lock() {
         Ok(()) => {}
         Err(fs::TryLockError::WouldBlock) => {
-            let port = fs::read_to_string(port_file)?.trim().parse().unwrap_or(0u16);
+            let port = fs::read_to_string(port_file)?
+                .trim()
+                .parse()
+                .unwrap_or(0u16);
             let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, port));
             return Ok(None);
         }
@@ -41,5 +44,8 @@ pub fn acquire(dir: &Path) -> std::io::Result<Option<Instance>> {
             sender.send(());
         }
     });
-    Ok(Some(Instance { _lock: lock, launches }))
+    Ok(Some(Instance {
+        _lock: lock,
+        launches,
+    }))
 }

@@ -12,6 +12,11 @@ impl FilesPane {
 
 impl Render for FilesPane {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().flex().items_center().justify_center().child("SFTP")
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child("SFTP")
     }
 }

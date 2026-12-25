@@ -17,7 +17,8 @@ pub struct TerminalPane {}
 impl TerminalPane {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.subscribe(&events::hub(cx), |_, _, event: &AppEvent, cx| {
-            if matches!(event, AppEvent::Output(id) if Some(id) == state::read(cx).active.as_ref()) {
+            if matches!(event, AppEvent::Output(id) if Some(id) == state::read(cx).active.as_ref())
+            {
                 cx.notify();
             }
         })

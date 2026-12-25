@@ -93,7 +93,10 @@ pub fn sink(cx: &App) -> EventSink {
 /// Sends a session's output to `output`, replacing any earlier handler. Do this before
 /// connecting, or the first bytes are lost.
 pub fn register_output(session_id: &str, output: Output, cx: &App) {
-    let route = Route { output: Mutex::new(output), dirty: AtomicBool::new(false) };
+    let route = Route {
+        output: Mutex::new(output),
+        dirty: AtomicBool::new(false),
+    };
     lock(&hub(cx).read(cx).routes).insert(session_id.to_string(), Arc::new(route));
 }
 
@@ -142,7 +145,12 @@ mod tests {
             }),
         );
         let sink = sink_for(routes.clone(), bus.clone());
-        let send = |data: &str| sink(Event::SshData { session_id: "a".into(), data: data.into() });
+        let send = |data: &str| {
+            sink(Event::SshData {
+                session_id: "a".into(),
+                data: data.into(),
+            })
+        };
 
         send("x");
         send("y");
