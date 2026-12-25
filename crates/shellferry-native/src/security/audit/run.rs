@@ -13,6 +13,11 @@ const PREFLIGHT: &str = include_str!("preflight.sh");
 const PROBE: &str = include_str!("probe.sh");
 const LIMIT: Duration = Duration::from_secs(15 * 60);
 const CANCELLED: &str = "Cancelled";
+/// The probe under a typed password. The preflight does not try sudo for every account, so sudo
+/// may not ask for that password at all: whatever it leaves on stdin, up to `@go`, is thrown away
+/// and never run.
+const SUDO_PROBE: &str =
+    r#"sudo -k -S -p '' sh -c 'while IFS= read -r l && [ "$l" != @go ]; do :; done; exec sh -s'"#;
 
 pub enum Update {
     Step(String),
@@ -137,8 +142,7 @@ pub fn check(
             "open" => "sudo -n sh -s",
             "ask" => {
                 password = Some(ask_password(sessions, id, cancel, send)?);
-                // -k: always read the password, so it can never reach the shell as a command.
-                "sudo -k -S -p '' sh -s"
+                SUDO_PROBE
             }
             _ => return Err("sudo is not available here. Run the quick check.".into()),
         }
@@ -147,7 +151,7 @@ pub fn check(
     let mut exec = Exec::open(sessions, id, command)?;
     if let Some(password) = password {
         exec.send(password.as_bytes())?;
-        exec.send(b"\n")?;
+        exec.send(b"\n@go\n")?;
         wipe(password);
     }
     let mode = if full { "MODE=full\n" } else { "MODE=quick\n" };

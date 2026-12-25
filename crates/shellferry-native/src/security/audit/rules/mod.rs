@@ -14,6 +14,7 @@ use std::net::IpAddr;
 use self::files::{files, services};
 use self::host::{accounts, cron, system};
 use self::running::{network, processes};
+pub use self::values::count;
 use self::values::*;
 
 /// Raw lines of one run: `R`, `X` records from `probe.sh`.
@@ -203,7 +204,33 @@ pub fn analyze(facts: &Facts, client_ip: &str, nopasswd_user: Option<&str>) -> R
     network(&mut out, facts, nopasswd_user);
     files(&mut out, facts);
     services(&mut out, facts);
+    for category in looked(facts) {
+        out.report.snapshot.entry(category.into()).or_default();
+    }
     out.report
+}
+
+/// The categories this run really read. One of these with nothing in it was empty; one that is
+/// missing from the snapshot was never checked or could not be read.
+fn looked(facts: &Facts) -> Vec<&'static str> {
+    let failed = |check: &str| facts.unchecked.iter().any(|(c, _)| c == check);
+    let mut categories = Vec::new();
+    // Account records show that the run got as far as accounts, keys and schedules.
+    if facts.first("passwd").is_some() {
+        categories.extend(["users", "cron"]);
+        if !failed("SSH keys") {
+            categories.push("keys");
+        }
+    }
+    // This SSH connection is a port, so no record at all means `ss` gave nothing.
+    if facts.first("port").is_some() {
+        categories.push("ports");
+    }
+    // Sent by the full check with a package manager, after it has listed the files.
+    if facts.first("suidskipped").is_some() {
+        categories.push("suid");
+    }
+    categories
 }
 
 /// Returns the key fingerprints used to log in, `None` among them for other methods.
@@ -257,7 +284,10 @@ fn logins(
         top.sort_by(|a, b| b.1.cmp(a.1));
         out.info(
             "Failed login attempts",
-            format!("{total} failed log lines in 14 days. Attempts that never succeed are normal for a server on the internet."),
+            format!(
+                "{} in 14 days. Attempts that never succeed are normal for a server on the internet.",
+                count(total, "failed log line")
+            ),
             top.iter()
                 .take(10)
                 .map(|(ip, n)| format!("{ip}  {n}"))

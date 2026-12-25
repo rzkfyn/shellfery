@@ -1,7 +1,6 @@
 //! The "Security" section of Settings (`settings/SecurityTab.tsx`), for the shell to mount.
 
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{Sizable as _, WindowExt as _};
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;
 
 use super::guard::{self, Security};
@@ -9,6 +8,7 @@ use super::two_factor;
 use super::vault_dialog;
 use super::widgets::{self, BIOMETRIC_NAME};
 use crate::common::{connections, theme};
+use crate::shell::widgets as controls;
 
 /// The shell owns the bug report form; it opens it on this event.
 pub struct ReportIssue;
@@ -70,6 +70,8 @@ impl Render for SecuritySettings {
             .flex()
             .flex_col()
             .gap_3()
+            .text_size(px(12.))
+            .line_height(relative(4. / 3.))
             .child("Manage app lock, hardware passkeys, and AES-256 disk encryption protecting your saved credentials.")
             .child(
                 div()
@@ -88,8 +90,7 @@ impl Render for SecuritySettings {
                             "AES-256-GCM encryption with PBKDF2 key derivation for saved passwords",
                         )
                         .child(
-                            Button::new("manage-vault")
-                                .small()
+                            controls::button("manage-vault")
                                 .label("Manage Vault")
                                 .on_click(|_, window, cx| {
                                     window.close_all_dialogs(cx);
@@ -113,8 +114,7 @@ impl Render for SecuritySettings {
                             "Time-based one-time password (TOTP) app lock",
                         )
                         .child(
-                            Button::new("configure-totp")
-                                .small()
+                            controls::button("configure-totp")
                                 .label("Configure 2FA")
                                 .on_click(|_, window, cx| {
                                     window.close_all_dialogs(cx);
@@ -130,8 +130,7 @@ impl Render for SecuritySettings {
                         )
                         .border_b_0()
                         .child(
-                            Button::new("report-issue")
-                                .small()
+                            controls::button("report-issue")
                                 .label("Report an issue or send feedback")
                                 .on_click(cx.listener(|_, _, window, cx| {
                                     window.close_all_dialogs(cx);

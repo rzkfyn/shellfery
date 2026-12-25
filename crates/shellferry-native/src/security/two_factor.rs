@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -15,6 +15,7 @@ use super::guard::{self, Security};
 use super::modal::{self, Modal};
 use super::widgets::{self, BIOMETRIC_NAME};
 use crate::common::{jobs, theme};
+use crate::shell::widgets as controls;
 
 const IDLE_PRESETS: [(u32, &str); 5] = [
     (5, "5 Minutes"),
@@ -24,6 +25,27 @@ const IDLE_PRESETS: [(u32, &str); 5] = [
     (0, "Disabled (Manual only)"),
 ];
 const MAX_IDLE_MINS: u32 = 1440;
+
+/// What the primary button of the page on screen does.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Primary {
+    /// Backup codes are up: only their button closes them.
+    Nothing,
+    Activate,
+    GenerateCodes,
+    SaveMinutes,
+    Disable,
+}
+
+fn primary(codes: bool, needs_recovery: bool, enabled: bool, in_minutes: bool) -> Primary {
+    match () {
+        _ if codes => Primary::Nothing,
+        _ if needs_recovery => Primary::GenerateCodes,
+        _ if !enabled => Primary::Activate,
+        _ if in_minutes => Primary::SaveMinutes,
+        _ => Primary::Disable,
+    }
+}
 
 struct Setup {
     secret: String,
@@ -96,7 +118,7 @@ fn qr_code(width: usize, dark: Vec<bool>) -> impl IntoElement {
                 }
             },
         )
-        .size(px(132.)),
+        .size(px(120.)),
     )
 }
 
@@ -112,32 +134,25 @@ impl TwoFactor {
         let disable = cx
             .new(|cx| InputState::new(window, cx).placeholder("Enter 6-digit code or backup code"));
         let minutes = cx.new(|cx| InputState::new(window, cx).default_value(mins.to_string()));
-        cx.subscribe_in(
-            &verify,
-            window,
-            |view, input, event, window, cx| match event {
-                InputEvent::Change => {
-                    let value = input.read(cx).value().to_string();
-                    let digits: String =
-                        value.chars().filter(char::is_ascii_digit).take(6).collect();
-                    if digits != value {
-                        input.update(cx, |input, cx| input.set_value(digits, window, cx));
-                    }
-                    cx.notify();
+        cx.subscribe_in(&verify, window, |_, input, event, window, cx| {
+            if matches!(event, InputEvent::Change) {
+                let value = input.read(cx).value().to_string();
+                let digits: String = value.chars().filter(char::is_ascii_digit).take(6).collect();
+                if digits != value {
+                    input.update(cx, |input, cx| input.set_value(digits, window, cx));
                 }
-                InputEvent::PressEnter { .. } => view.enable(window, cx),
-                _ => {}
-            },
-        )
+                cx.notify();
+            }
+        })
         .detach();
-        cx.subscribe_in(&disable, window, |view, _, event, window, cx| match event {
-            InputEvent::Change => cx.notify(),
-            InputEvent::PressEnter { .. } => view.disable_totp(window, cx),
-            _ => {}
+        cx.subscribe_in(&disable, window, |_, _, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
         })
         .detach();
         cx.subscribe_in(&minutes, window, |view, _, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) && view.custom {
+            if matches!(event, InputEvent::Blur) && view.custom {
                 view.commit_minutes(window, cx);
             }
         })
@@ -285,6 +300,9 @@ impl TwoFactor {
     }
 
     fn generate_codes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.verifying {
+            return;
+        }
         self.verifying = true;
         self.error = None;
         cx.notify();
@@ -346,16 +364,14 @@ impl TwoFactor {
                     .flex()
                     .justify_between()
                     .child(
-                        Button::new("copy-codes")
-                            .small()
+                        controls::button("copy-codes")
                             .icon(if self.copied { IconName::Check } else { IconName::Copy })
                             .label(if self.copied { "Copied!" } else { "Copy All Codes" })
                             .on_click(cx.listener(move |view, _, _, cx| view.copy(all.clone(), cx))),
                     )
                     .child(
-                        Button::new("codes-done")
+                        controls::button("codes-done")
                             .primary()
-                            .small()
                             .label("Done")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     ),
@@ -377,15 +393,14 @@ impl TwoFactor {
                     .justify_end()
                     .gap_2()
                     .child(
-                        Button::new("recovery-close")
-                            .small()
+                        controls::button("recovery-close")
                             .label("Close")
+                            .disabled(self.verifying)
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
-                        Button::new("recovery-generate")
+                        controls::button("recovery-generate")
                             .primary()
-                            .small()
                             .icon(IconName::KeyRound)
                             .label(if self.verifying { "Verifying..." } else { "Generate Recovery Codes" })
                             .disabled(self.verifying)
@@ -405,8 +420,7 @@ impl TwoFactor {
                 .find(|(m, _)| *m == current)
                 .map_or_else(|| format!("{current} Minutes"), |(_, l)| l.to_string())
         };
-        Button::new("idle-timeout")
-            .small()
+        controls::button("idle-timeout")
             .outline()
             .label(label)
             .dropdown_caret(true)
@@ -491,8 +505,7 @@ impl TwoFactor {
                                     widgets::status(theme::current(cx).ui.success, "Active")
                                 }))
                                 .child(
-                                    Button::new("biometric-toggle")
-                                        .small()
+                                    controls::button("biometric-toggle")
                                         .when(!enabled, |b| b.primary())
                                         .label(match (self.verifying, enabled) {
                                             (true, _) => "Verifying...",
@@ -523,8 +536,7 @@ impl TwoFactor {
                                     widgets::status(theme::current(cx).ui.warning, "Missing")
                                 })
                                 .child(
-                                    Button::new("codes-generate")
-                                        .small()
+                                    controls::button("codes-generate")
                                         .icon(IconName::ShieldCheck)
                                         .label(if self.verifying {
                                             "Verifying..."
@@ -561,8 +573,7 @@ impl TwoFactor {
                                                 .items_center()
                                                 .gap_2()
                                                 .child(
-                                                    Input::new(&self.minutes)
-                                                        .small()
+                                                    controls::input(&self.minutes, cx)
                                                         .w(px(72.))
                                                         .aria_label(
                                                             "Custom idle timeout in minutes",
@@ -580,8 +591,7 @@ impl TwoFactor {
                     .flex()
                     .gap_2()
                     .child(
-                        Input::new(&self.disable)
-                            .small()
+                        controls::input(&self.disable, cx)
                             .flex_1()
                             .aria_label("Disable Two-Factor Authentication"),
                     )
@@ -604,15 +614,16 @@ impl TwoFactor {
     fn setup_page(&self, cx: &mut Context<Self>) -> Div {
         let ui = theme::current(cx).ui;
         let complete = self.verify.read(cx).value().len() == 6;
+        // Tight, so that the code field shows without scrolling in an 800x550 window.
         let boxed = || {
             div()
-                .p_3()
+                .p_2()
                 .rounded_md()
                 .bg(rgb(ui.app))
                 .border_1()
                 .border_color(rgb(ui.line))
         };
-        let mut page = div().flex().flex_col().gap_3().child(
+        let mut page = div().flex().flex_col().gap_2().child(
             "Scan barcode or enter key in your authenticator app (Google Authenticator, Aegis, 1Password, etc.):",
         );
         if let Some(setup) = &self.setup {
@@ -622,9 +633,7 @@ impl TwoFactor {
                         .flex()
                         .flex_col()
                         .items_center()
-                        .gap_2()
-                        .child(qr_code(*width, dark.clone()))
-                        .child(widgets::muted("Scan with Authenticator app camera", cx)),
+                        .child(qr_code(*width, dark.clone())),
                 );
             }
             let secret = setup.secret.clone();
@@ -655,7 +664,10 @@ impl TwoFactor {
             );
         }
         page.child("Enter 6-digit code from app to verify:")
-            .child(Input::new(&self.verify).aria_label("6-digit code from your authenticator app"))
+            .child(
+                controls::input(&self.verify, cx)
+                    .aria_label("6-digit code from your authenticator app"),
+            )
             .children(self.error.clone().map(|e| widgets::error_box(e, cx)))
             .child(
                 div()
@@ -663,15 +675,14 @@ impl TwoFactor {
                     .justify_end()
                     .gap_2()
                     .child(
-                        Button::new("totp-cancel")
-                            .small()
+                        controls::button("totp-cancel")
                             .label("Cancel")
+                            .disabled(self.busy)
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
-                        Button::new("totp-activate")
+                        controls::button("totp-activate")
                             .primary()
-                            .small()
                             .label(if self.busy {
                                 "Verifying..."
                             } else {
@@ -686,7 +697,24 @@ impl TwoFactor {
 
 impl Modal for TwoFactor {
     fn dismissible(&self) -> bool {
-        self.codes.is_none()
+        // Not while busy either: codes that are being made could never be shown.
+        self.codes.is_none() && !self.busy && !self.verifying
+    }
+
+    fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let in_minutes = self.custom && self.minutes.focus_handle(cx).is_focused(window);
+        match primary(
+            self.codes.is_some(),
+            self.needs_recovery,
+            self.security.read(cx).totp.enabled,
+            in_minutes,
+        ) {
+            Primary::Nothing => {}
+            Primary::Activate => self.enable(window, cx),
+            Primary::GenerateCodes => self.generate_codes(window, cx),
+            Primary::SaveMinutes => self.commit_minutes(window, cx),
+            Primary::Disable => self.disable_totp(window, cx),
+        }
     }
 
     fn focus_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -697,7 +725,7 @@ impl Modal for TwoFactor {
 }
 
 impl Render for TwoFactor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let enabled = self.security.read(cx).totp.enabled;
         let subtitle = if enabled {
             "Two-factor authentication is active"
@@ -707,7 +735,7 @@ impl Render for TwoFactor {
         let header = widgets::header(
             "App Security & 2FA",
             widgets::muted(subtitle, cx),
-            self.codes.is_none(),
+            self.dismissible(),
             cx,
         );
         let body = if let Some(codes) = self.codes.clone() {
@@ -723,7 +751,7 @@ impl Render for TwoFactor {
         div().flex().flex_col().gap_3().child(header).child(
             div()
                 .id("two-factor-body")
-                .max_h(px(520.))
+                .max_h(controls::dialog_height(window, 520.) - px(110.))
                 .overflow_y_scroll()
                 .child(body),
         )
@@ -732,7 +760,16 @@ impl Render for TwoFactor {
 
 #[cfg(test)]
 mod tests {
-    use super::idle_minutes;
+    use super::{idle_minutes, primary, Primary};
+
+    #[test]
+    fn enter_follows_the_page_and_never_leaves_the_codes() {
+        assert_eq!(primary(true, true, true, true), Primary::Nothing);
+        assert_eq!(primary(false, true, false, false), Primary::GenerateCodes);
+        assert_eq!(primary(false, false, false, false), Primary::Activate);
+        assert_eq!(primary(false, false, true, true), Primary::SaveMinutes);
+        assert_eq!(primary(false, false, true, false), Primary::Disable);
+    }
 
     #[test]
     fn custom_idle_time_stays_in_range() {

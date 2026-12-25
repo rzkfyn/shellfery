@@ -29,11 +29,14 @@ pub(super) fn system(out: &mut Out, facts: &Facts) {
         out.fix(
             false,
             "Security updates are waiting",
-            format!("{count} packages"),
+            values::count(count, "package"),
             "These fix holes that are already public.",
             "Install them, then restart if asked.",
             Some("sudo apt update && sudo apt upgrade".into()),
-            format!("apt lists {count} upgrades from a security repository"),
+            format!(
+                "apt lists {} from a security repository",
+                values::count(count, "upgrade")
+            ),
         );
     }
     if facts.first("reboot").is_some() {
@@ -141,7 +144,7 @@ pub(super) fn accounts(out: &mut Out, facts: &Facts, used_keys: &BTreeSet<Option
     if !listed.is_empty() {
         out.info(
             "SSH keys that can log in",
-            format!("{} keys", listed.len()),
+            values::count(listed.len(), "key"),
             listed.join("\n"),
         );
     }
@@ -177,7 +180,7 @@ pub(super) fn cron(out: &mut Out, facts: &Facts) {
     if !listed.is_empty() {
         out.info(
             "Scheduled tasks",
-            format!("{} lines", listed.len()),
+            values::count(listed.len(), "line"),
             listed.join("\n"),
         );
     }

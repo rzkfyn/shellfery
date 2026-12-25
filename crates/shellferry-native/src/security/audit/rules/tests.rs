@@ -127,3 +127,13 @@ fn commands_only_take_harmless_values() {
     }
     assert!(public_ip("203.0.113.9") && !public_ip("100.64.0.1") && !public_ip("::1"));
 }
+
+#[test]
+fn one_of_something_is_singular() {
+    let report = analyze(
+        &facts(&["R\tkey\t/root/.ssh/authorized_keys\t256 SHA256:aaa a (ED25519)"]),
+        "",
+        None,
+    );
+    assert!(report.info.iter().any(|i| i.summary == "1 key"));
+}
