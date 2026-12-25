@@ -56,6 +56,35 @@ fn free_name(name: &str, taken: &HashSet<String>) -> String {
     candidate
 }
 
+const ROW: f32 = 40.;
+const HEAD: f32 = 32.;
+
+/// One line of the preview table, header included, so that the columns line up.
+fn columns(
+    check: impl IntoElement,
+    name: impl IntoElement,
+    user: impl IntoElement,
+    folder: impl IntoElement,
+    bookmarks: impl IntoElement,
+    status: impl IntoElement,
+) -> Div {
+    let cell = |width: f32| div().w(px(width)).flex_shrink_0().min_w_0();
+    div()
+        .flex()
+        // A list item is only as wide as its content without it.
+        .w_full()
+        .flex_shrink_0()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .child(cell(16.).child(check))
+        .child(div().flex_1().min_w_0().child(name))
+        .child(cell(90.).child(user))
+        .child(cell(110.).child(folder))
+        .child(cell(68.).child(bookmarks))
+        .child(cell(72.).flex().justify_end().child(status))
+}
+
 impl ImportExport {
     /// Reads and parses off the UI thread.
     fn read(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -230,48 +259,35 @@ impl ImportExport {
         } else {
             ("New", ui.success)
         };
-        let cell =
-            |width: f32, text: String| div().w(px(width)).flex_shrink_0().truncate().child(text);
+        let text = |text: String| div().truncate().child(text);
         let bookmarks = match conn.bookmarks.len() {
             0 => "—".to_string(),
             n => n.to_string(),
         };
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .h(px(40.))
-            .px_2()
-            .border_b_1()
-            .border_color(rgb(ui.line))
-            .child(
-                Checkbox::new(("item", ix))
-                    .xsmall()
-                    .accessibility_label(format!("Import {}", conn.name))
-                    .checked(item.selected)
-                    .on_click(cx.listener(move |view, checked, _, cx| {
-                        view.items[ix].selected = *checked;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().truncate().child(conn.name.clone()))
-                    .child(
-                        widgets::muted(cx)
-                            .truncate()
-                            .child(format!("{}:{}", conn.host, conn.port)),
-                    ),
-            )
-            .child(cell(90., conn.username.clone()))
-            .child(cell(
-                110.,
-                conn.folder.clone().unwrap_or_else(|| "—".into()),
-            ))
-            .child(cell(40., bookmarks))
-            .child(cell(72., status.into()).text_color(rgb(colour)))
+        let check = Checkbox::new(("item", ix))
+            .xsmall()
+            .accessibility_label(format!("Import {}", conn.name))
+            .checked(item.selected)
+            .on_click(cx.listener(move |view, checked, _, cx| {
+                view.items[ix].selected = *checked;
+                cx.notify();
+            }));
+        let name = div().child(text(conn.name.clone())).child(
+            widgets::muted(cx)
+                .truncate()
+                .child(format!("{}:{}", conn.host, conn.port)),
+        );
+        columns(
+            check,
+            name,
+            text(conn.username.clone()),
+            text(conn.folder.clone().unwrap_or_else(|| "—".into())),
+            text(bookmarks),
+            div().text_color(rgb(colour)).child(status),
+        )
+        .h(px(ROW))
+        .border_b_1()
+        .border_color(rgb(ui.line))
     }
 
     fn review(&self, cx: &mut Context<Self>) -> Div {
@@ -327,13 +343,29 @@ impl ImportExport {
                     )),
             );
         let count = self.items.len();
+        let head = columns(
+            div(),
+            "Name & Host",
+            "User",
+            "Folder",
+            "Bookmarks",
+            "Status",
+        )
+        .h(px(HEAD))
+        .bg(rgb(ui.surface_subtle))
+        .border_b_1()
+        .border_color(rgb(ui.line))
+        .font_weight(FontWeight::MEDIUM);
         let table = div()
-            .h(px((count as f32 * 40.).min(256.) + 2.))
+            .flex()
+            .flex_col()
+            .h(px((count as f32 * ROW).min(256.) + HEAD + 2.))
             .rounded_lg()
             .bg(rgb(ui.app))
             .border_1()
             .border_color(rgb(ui.line))
             .overflow_hidden()
+            .child(head)
             .child(
                 uniform_list(
                     "import-items",
@@ -342,7 +374,9 @@ impl ImportExport {
                         range.map(|ix| view.row(ix, cx)).collect::<Vec<_>>()
                     }),
                 )
-                .size_full(),
+                .w_full()
+                .flex_1()
+                .min_h_0(),
             );
         let actions = div()
             .flex()

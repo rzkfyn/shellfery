@@ -133,6 +133,17 @@ fn open_dialog<V: Render>(
     })
 }
 
+/// Leaves the keyboard to the terminal of a new session, closing the connect dialog if there is one.
+///
+/// Closing hands focus back to what opened the dialog, a header button that Enter would press. So
+/// this must run before the terminal takes the focus (the next frame) and drops the restored one.
+pub fn close_for_session(dialog: Option<DialogId>, window: &mut Window, cx: &mut App) {
+    if let Some(id) = dialog {
+        window.close_dialog_by_id(id, cx);
+    }
+    window.blur(cx);
+}
+
 /// The tallest a dialog's content may be in this window.
 pub fn dialog_height(window: &Window, preferred: f32) -> Pixels {
     px(preferred).min(window.viewport_size().height - px(48.))
