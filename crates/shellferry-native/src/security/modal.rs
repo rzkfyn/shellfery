@@ -12,7 +12,7 @@ use crate::common::theme;
 pub trait Modal: Render + Sized {
     /// Escape, the backdrop and the close button work only while this is true.
     fn dismissible(&self) -> bool;
-    /// Puts focus on the first field. Called once, when the dialog appears.
+    /// Puts focus on the first field, if there is one. Called once, when the dialog appears.
     fn focus_first(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
     /// Enter outside a focused button: what the primary button does, or nothing.
     fn enter(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
@@ -20,11 +20,14 @@ pub trait Modal: Render + Sized {
 
 pub fn show<V: Modal>(view: Entity<V>, width: f32, window: &mut Window, cx: &mut App) -> DialogId {
     let first = Cell::new(true);
+    // Where focus rests in a dialog with no field, so that it never starts on the close button.
+    let rest = cx.focus_handle();
     window.open_dialog(cx, move |dialog, window, cx| {
         if first.replace(false) {
-            let view = view.clone();
+            let (view, rest) = (view.clone(), rest.clone());
             // After the dialog has taken focus for itself.
             window.defer(cx, move |window, cx| {
+                rest.focus(window, cx);
                 view.update(cx, |view, cx| view.focus_first(window, cx))
             });
         }
@@ -44,6 +47,6 @@ pub fn show<V: Modal>(view: Entity<V>, width: f32, window: &mut Window, cx: &mut
                 false
             })
             .on_cancel(move |_, _, cx| cancelled.read(cx).dismissible())
-            .child(view.clone())
+            .child(div().track_focus(&rest).child(view.clone()))
     })
 }

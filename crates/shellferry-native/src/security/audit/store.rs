@@ -1,7 +1,7 @@
 //! The last result per server, what changed since, and what the page concludes. Kept in the
 //! native app's data folder, readable by the owner only.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -25,10 +25,14 @@ pub struct Saved {
     #[serde(default)]
     pub marks: BTreeMap<String, bool>,
     #[serde(default)]
-    pub snapshot: BTreeMap<String, std::collections::BTreeSet<String>>,
+    pub snapshot: BTreeMap<String, BTreeSet<String>>,
     /// Some check so far saw every account.
     #[serde(default)]
     pub snapshot_complete: bool,
+    /// What the checks so far could see (`Report::seen`). `None` in results saved before this was
+    /// recorded.
+    #[serde(default)]
+    pub seen: Option<Snapshot>,
     /// `None` on the first check of a server.
     pub changes: Option<Vec<String>>,
 }
@@ -44,23 +48,40 @@ impl Saved {
 
     /// Takes over what the user said before and works out what changed.
     pub fn follow(&mut self, previous: Option<&Saved>) {
-        let snapshot = self.report().snapshot;
+        let report = self.report();
+        let (snapshot, mut seen) = (report.snapshot, report.seen);
         self.snapshot_complete = self.complete;
         match previous {
             None => self.snapshot = snapshot,
             Some(previous) => {
                 self.marks = previous.marks.clone();
                 self.snapshot_complete |= previous.snapshot_complete;
-                let first_full_look = self.complete && !previous.snapshot_complete;
+                // Without that record: a complete check saw everything, and partial checks all
+                // saw the same things. Only a first complete one cannot be compared.
+                let unrecorded = previous.snapshot_complete || !self.complete;
                 self.changes = Some(compare(
                     &previous.snapshot,
                     &snapshot,
                     self.complete,
-                    first_full_look,
+                    |category, source| match &previous.seen {
+                        Some(seen) => seen.get(category).is_some_and(|s| covers(s, source)),
+                        None => unrecorded,
+                    },
                 ));
                 self.snapshot = merge(&previous.snapshot, snapshot, self.complete);
+                for (category, sources) in previous.seen.iter().flatten() {
+                    seen.entry(category.clone())
+                        .or_default()
+                        .extend(sources.iter().cloned());
+                }
+                if previous.seen.is_none() && previous.snapshot_complete {
+                    for category in ["keys", "cron"] {
+                        seen.entry(category.into()).or_default().insert("/".into());
+                    }
+                }
             }
         }
+        self.seen = Some(seen);
     }
 }
 
@@ -75,19 +96,41 @@ fn label(category: &str) -> &str {
     }
 }
 
-/// Removals are only believed from a check that saw everything. `first_full_look` skips the
-/// categories an earlier partial check could not see.
-fn compare(old: &Snapshot, new: &Snapshot, complete: bool, first_full_look: bool) -> Vec<String> {
+/// The file an item was found in, for the categories where checks differ in what they can read.
+fn source<'a>(category: &str, item: &'a str) -> Option<&'a str> {
+    match category {
+        "keys" => item.split_once(" in ").map(|(_, path)| path),
+        "cron" => item.split_once(": ").map(|(path, _)| path),
+        _ => None,
+    }
+}
+
+fn covers(sources: &BTreeSet<String>, path: &str) -> bool {
+    sources
+        .iter()
+        .any(|s| s == path || (s.ends_with('/') && path.starts_with(s.as_str())))
+}
+
+/// Removals are only believed from a check that saw everything. An addition is one only if
+/// `could_see` says an earlier check would have found it.
+fn compare(
+    old: &Snapshot,
+    new: &Snapshot,
+    complete: bool,
+    could_see: impl Fn(&str, &str) -> bool,
+) -> Vec<String> {
     let mut changes = Vec::new();
     for (category, items) in new {
-        if first_full_look && matches!(category.as_str(), "keys" | "cron" | "suid") {
-            continue;
-        }
         let Some(before) = old.get(category) else {
             continue;
         };
         let name = label(category);
-        changes.extend(items.difference(before).map(|i| format!("New {name}: {i}")));
+        changes.extend(
+            items
+                .difference(before)
+                .filter(|i| source(category, i).is_none_or(|path| could_see(category, path)))
+                .map(|i| format!("New {name}: {i}")),
+        );
         if complete {
             changes.extend(
                 before
@@ -222,24 +265,31 @@ mod tests {
     const BOB: &str = "R\tpasswd\tbob:x:1001:1001::/home/bob:/bin/bash";
     const KEY_A: &str = "R\tkey\t/home/alice/.ssh/authorized_keys\t256 SHA256:aaa a (ED25519)";
     const KEY_B: &str = "R\tkey\t/root/.ssh/authorized_keys\t256 SHA256:bbb b (ED25519)";
+    const KEY_C: &str = "R\tkey\t/home/alice/.ssh/authorized_keys\t256 SHA256:ccc c (ED25519)";
+    const OWN_KEYS: &str = "R\tseen\tkeys\t/home/alice/.ssh/authorized_keys";
+    const ALL_KEYS: &str = "R\tseen\tkeys\t/";
+    const OWN_CRON: &str = "R\tseen\tcron\t/var/spool/cron/crontabs/alice";
+    const ALL_CRON: &str = "R\tseen\tcron\t/";
+    const JOB_ALICE: &str = "R\tcron\t/var/spool/cron/crontabs/alice\t0 * * * * true";
+    const JOB_ROOT: &str = "R\tcron\t/var/spool/cron/crontabs/root\t0 * * * * true";
 
     #[test]
     fn changes_are_reported_and_partial_checks_do_not_invent_them() {
-        let mut first = saved(&[ALICE, KEY_A], false);
+        let mut first = saved(&[ALICE, KEY_A, OWN_KEYS], false);
         first.follow(None);
         assert_eq!(first.changes, None);
 
         // Root's key was only out of reach before.
-        let mut full = saved(&[ALICE, BOB, KEY_A, KEY_B], true);
+        let mut full = saved(&[ALICE, BOB, KEY_A, KEY_B, ALL_KEYS], true);
         full.follow(Some(&first));
         assert_eq!(full.changes.as_ref().unwrap().len(), 1);
         assert!(full.changes.as_ref().unwrap()[0].starts_with("New User: bob"));
 
-        let mut quick = saved(&[ALICE, BOB, KEY_A], false);
+        let mut quick = saved(&[ALICE, BOB, KEY_A, OWN_KEYS], false);
         quick.follow(Some(&full));
         assert_eq!(quick.changes, Some(Vec::new()));
 
-        let mut removed = saved(&[ALICE, KEY_A, KEY_B], true);
+        let mut removed = saved(&[ALICE, KEY_A, KEY_B, ALL_KEYS], true);
         removed.follow(Some(&quick));
         assert_eq!(removed.changes.as_ref().unwrap().len(), 1);
         assert!(removed.changes.as_ref().unwrap()[0].starts_with("Gone User: bob"));
@@ -247,18 +297,38 @@ mod tests {
 
     #[test]
     fn the_first_item_of_a_category_is_a_change_only_if_it_was_looked_at() {
-        let mut empty = saved(&[ALICE], true);
+        let mut empty = saved(&[ALICE, ALL_KEYS], true);
         empty.follow(None);
-        let mut added = saved(&[ALICE, KEY_A], true);
+        let mut added = saved(&[ALICE, KEY_A, ALL_KEYS], true);
         added.follow(Some(&empty));
         assert_eq!(added.changes.as_ref().unwrap().len(), 1);
         assert!(added.changes.as_ref().unwrap()[0].starts_with("New SSH key"));
 
         let mut unread = saved(&[ALICE, "X\tSSH keys\tssh-keygen is not installed"], true);
         unread.follow(None);
-        let mut read = saved(&[ALICE, KEY_A], true);
+        let mut read = saved(&[ALICE, KEY_A, ALL_KEYS], true);
         read.follow(Some(&unread));
         assert_eq!(read.changes, Some(Vec::new()));
+    }
+
+    #[test]
+    fn what_the_first_full_check_adds_is_new_only_where_the_quick_one_looked() {
+        let mut quick = saved(&[ALICE, KEY_A, OWN_KEYS, OWN_CRON], false);
+        quick.follow(None);
+        let lines = [
+            ALICE, KEY_A, KEY_B, KEY_C, JOB_ALICE, JOB_ROOT, ALL_KEYS, ALL_CRON,
+        ];
+        let mut full = saved(&lines, true);
+        full.follow(Some(&quick));
+        let changes = full.changes.clone().unwrap();
+        assert_eq!(changes.len(), 2, "{changes:?}");
+        assert!(changes.iter().any(|c| c.contains("SHA256:ccc")));
+        assert!(changes.iter().any(|c| c.contains("crontabs/alice")));
+
+        // Once only.
+        let mut again = saved(&lines, true);
+        again.follow(Some(&full));
+        assert_eq!(again.changes, Some(Vec::new()));
     }
 
     #[test]

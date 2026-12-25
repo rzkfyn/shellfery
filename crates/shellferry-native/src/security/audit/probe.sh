@@ -44,7 +44,8 @@ main() {
     auth=$(cat /var/log/auth.log.1 /var/log/auth.log /var/log/secure 2>/dev/null | grep -E 'sshd(-session)?\[')
   fi
   if [ -z "$auth" ]; then
-    x "Who logged in" "No SSH login records could be read from the journal or auth.log. Try the full check."
+    hint=; [ -n "$root" ] || [ "$MODE" = full ] || hint=" Try the full check."
+    x "Who logged in" "No SSH login records could be read from the journal or auth.log.$hint"
   else
     printf '%s\n' "$auth" | grep 'Accepted ' | tail -n 2000 | sed "s/^/R${T}accepted$T/"
     printf '%s\n' "$auth" | grep -E 'Failed (password|publickey)|Invalid user' | grep -oE 'from [0-9a-fA-F.:]+' | sort | uniq -c | sort -rn | head -n 100 | awk '{printf "R\tfailed\t%s\t%s\n", $3, $1}'
@@ -57,6 +58,8 @@ main() {
   [ -n "$root" ] || { homes=$HOME; x "Other accounts' SSH keys and schedules" "Needs sudo. Run the full check."; }
   printf '%s\n' "$homes" | while IFS= read -r h; do
     for f in "$h/.ssh/authorized_keys" "$h/.ssh/authorized_keys2"; do
+      # "seen": where this run could have found an entry, so a later one knows what is new.
+      [ -z "$root" ] && has ssh-keygen && { [ -r "$f" ] || [ ! -e "$f" ]; } && r seen "keys$T$f"
       [ -f "$f" ] || continue
       [ -r "$f" ] || { x "SSH keys" "Cannot read $f"; continue; }
       ssh-keygen -lf "$f" </dev/null 2>/dev/null | head -n 50 | sed "s#^#R${T}key${T}$f$T#"
@@ -64,6 +67,7 @@ main() {
     done
   done
   has ssh-keygen || x "SSH keys" "ssh-keygen is not installed"
+  [ -n "$root" ] && has ssh-keygen && r seen "keys$T/"
   if [ -n "$root" ]; then
     awk -F: '$2 == "" {print $1}' /etc/shadow 2>/dev/null | each nopassword 20
     grep -hvE '^[[:space:]]*(#|$|Defaults|@|Cmnd_Alias|User_Alias|Host_Alias|Runas_Alias)' /etc/sudoers /etc/sudoers.d/* 2>/dev/null | each sudoers 100
@@ -78,8 +82,18 @@ main() {
     # Named like the spool file the full check reads, so the two compare.
     own=/var/spool/cron/crontabs
     [ -d "$own" ] || own=/var/spool/cron
+    [ -e /etc/crontab ] && [ ! -r /etc/crontab ] || r seen "cron$T/etc/crontab"
+    if [ ! -d /etc/cron.d ] || [ -r /etc/cron.d ]; then
+      blind=
+      for f in /etc/cron.d/*; do [ -f "$f" ] && [ ! -r "$f" ] && blind=1; done
+      if [ -z "$blind" ]; then r seen "cron$T/etc/cron.d/"
+      else for f in /etc/cron.d/*; do [ -r "$f" ] && r seen "cron$T$f"; done; fi
+    fi
+    has crontab && r seen "cron$T$own/$(id -un)"
     crontab -l 2>/dev/null | grep -vE '^[[:space:]]*(#|$)|^[A-Z_]+=' | cut -c1-300 | head -n 40 | sed "s#^#R${T}cron${T}$own/$(id -un)$T#"
   fi
+
+  [ -n "$root" ] && r seen "cron$T/"
 
   s "Checking ports and processes"
   if has ss; then
