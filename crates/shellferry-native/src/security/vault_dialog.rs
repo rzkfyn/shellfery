@@ -264,9 +264,7 @@ impl VaultDialog {
     /// Redraws once a second while the lockout runs.
     fn count_down(&self, cx: &mut Context<Self>) {
         cx.spawn(async move |view, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_secs(1))
-                .await;
+            cx.background_executor().timer(Duration::from_secs(1)).await;
             let waiting = view.update(cx, |_, cx| {
                 cx.notify();
                 guard::read(cx).is_some_and(|s| s.vault_wait() > 0)
@@ -300,9 +298,7 @@ impl VaultDialog {
                         view.clear(window, cx);
                         connections::load(cx);
                         cx.spawn_in(window, async move |view, cx| {
-                            cx.background_executor()
-                                .timer(Duration::from_secs(1))
-                                .await;
+                            cx.background_executor().timer(Duration::from_secs(1)).await;
                             let _ = view.update_in(cx, |_, window, cx| window.close_dialog(cx));
                         })
                         .detach();
@@ -361,26 +357,32 @@ impl VaultDialog {
             Mode::Unlock => {
                 let wait = guard::read(cx).map_or(0, |s| s.vault_wait());
                 let ready = filled(&self.current, cx) && wait == 0;
-                form.child("Enter your master password to decrypt saved SSH profiles and credentials.")
-                    .when(wait > 0, |f| {
-                        f.child(widgets::warning_box(format!(
-                            "Temporary lockout active: wait {wait}s before trying again."
-                        )))
-                    })
-                    .child(field("Master Password", &self.current))
-                    .map(messages)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(self.link("Forgot Password? Recover", Mode::Recover, cx))
-                            .child(self.actions(
-                                if self.busy { "Decrypting..." } else { "Unlock Vault" },
-                                ready,
-                                cx,
-                            )),
-                    )
+                form.child(
+                    "Enter your master password to decrypt saved SSH profiles and credentials.",
+                )
+                .when(wait > 0, |f| {
+                    f.child(widgets::warning_box(format!(
+                        "Temporary lockout active: wait {wait}s before trying again."
+                    )))
+                })
+                .child(field("Master Password", &self.current))
+                .map(messages)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(self.link("Forgot Password? Recover", Mode::Recover, cx))
+                        .child(self.actions(
+                            if self.busy {
+                                "Decrypting..."
+                            } else {
+                                "Unlock Vault"
+                            },
+                            ready,
+                            cx,
+                        )),
+                )
             }
             Mode::Setup | Mode::Change => {
                 let setup = self.mode == Mode::Setup;
@@ -420,7 +422,8 @@ impl VaultDialog {
                 ))
             }
             Mode::Recover => {
-                let ready = !self.recovery.read(cx).value().trim().is_empty() && filled(&self.new, cx);
+                let ready =
+                    !self.recovery.read(cx).value().trim().is_empty() && filled(&self.new, cx);
                 form.child(widgets::warning_box(
                     "Emergency Vault Recovery. Enter your emergency recovery key to regain access to your encrypted connection profiles and set a new master password.",
                 ))
@@ -546,19 +549,21 @@ impl Render for VaultDialog {
             && matches!(self.mode, Mode::Change | Mode::Remove))
         .then(|| {
             div().flex().gap_1().children(
-                [(Mode::Change, "Change Password"), (Mode::Remove, "Disable Vault")].map(
-                    |(mode, label)| {
-                        Button::new(label)
-                            .ghost()
-                            .small()
-                            .flex_1()
-                            .label(label)
-                            .selected(self.mode == mode)
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                view.switch(mode, window, cx)
-                            }))
-                    },
-                ),
+                [
+                    (Mode::Change, "Change Password"),
+                    (Mode::Remove, "Disable Vault"),
+                ]
+                .map(|(mode, label)| {
+                    Button::new(label)
+                        .ghost()
+                        .small()
+                        .flex_1()
+                        .label(label)
+                        .selected(self.mode == mode)
+                        .on_click(
+                            cx.listener(move |view, _, window, cx| view.switch(mode, window, cx)),
+                        )
+                }),
             )
         });
         let body = self.body(&status, cx);

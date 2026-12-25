@@ -80,28 +80,24 @@ fn setup() -> Setup {
 }
 
 fn qr_code(width: usize, dark: Vec<bool>) -> impl IntoElement {
-    div()
-        .p(px(6.))
-        .rounded_md()
-        .bg(rgb(0xffffff))
-        .child(
-            canvas(
-                |_, _, _| (),
-                move |bounds, _, window, _| {
-                    let cell = bounds.size.width / width as f32;
-                    for (i, _) in dark.iter().enumerate().filter(|(_, d)| **d) {
-                        let origin = point(
-                            bounds.left() + cell * (i % width) as f32,
-                            bounds.top() + cell * (i / width) as f32,
-                        );
-                        // Overlap by a hair so no seams show between modules.
-                        let side = cell + px(0.5);
-                        window.paint_quad(fill(Bounds::new(origin, size(side, side)), rgb(0)));
-                    }
-                },
-            )
-            .size(px(132.)),
+    div().p(px(6.)).rounded_md().bg(rgb(0xffffff)).child(
+        canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                let cell = bounds.size.width / width as f32;
+                for (i, _) in dark.iter().enumerate().filter(|(_, d)| **d) {
+                    let origin = point(
+                        bounds.left() + cell * (i % width) as f32,
+                        bounds.top() + cell * (i / width) as f32,
+                    );
+                    // Overlap by a hair so no seams show between modules.
+                    let side = cell + px(0.5);
+                    window.paint_quad(fill(Bounds::new(origin, size(side, side)), rgb(0)));
+                }
+            },
         )
+        .size(px(132.)),
+    )
 }
 
 impl TwoFactor {
@@ -113,26 +109,26 @@ impl TwoFactor {
         let config = security.read(cx).totp.clone();
         let mins = config.idle_timeout_mins;
         let verify = cx.new(|cx| InputState::new(window, cx).placeholder("123456"));
-        let disable = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Enter 6-digit code or backup code")
-        });
+        let disable = cx
+            .new(|cx| InputState::new(window, cx).placeholder("Enter 6-digit code or backup code"));
         let minutes = cx.new(|cx| InputState::new(window, cx).default_value(mins.to_string()));
-        cx.subscribe_in(&verify, window, |view, input, event, window, cx| match event {
-            InputEvent::Change => {
-                let value = input.read(cx).value().to_string();
-                let digits: String = value
-                    .chars()
-                    .filter(char::is_ascii_digit)
-                    .take(6)
-                    .collect();
-                if digits != value {
-                    input.update(cx, |input, cx| input.set_value(digits, window, cx));
+        cx.subscribe_in(
+            &verify,
+            window,
+            |view, input, event, window, cx| match event {
+                InputEvent::Change => {
+                    let value = input.read(cx).value().to_string();
+                    let digits: String =
+                        value.chars().filter(char::is_ascii_digit).take(6).collect();
+                    if digits != value {
+                        input.update(cx, |input, cx| input.set_value(digits, window, cx));
+                    }
+                    cx.notify();
                 }
-                cx.notify();
-            }
-            InputEvent::PressEnter { .. } => view.enable(window, cx),
-            _ => {}
-        })
+                InputEvent::PressEnter { .. } => view.enable(window, cx),
+                _ => {}
+            },
+        )
         .detach();
         cx.subscribe_in(&disable, window, |view, _, event, window, cx| match event {
             InputEvent::Change => cx.notify(),
@@ -327,9 +323,7 @@ impl TwoFactor {
         self.copied = true;
         cx.notify();
         cx.spawn(async move |view, cx| {
-            cx.background_executor()
-                .timer(Duration::from_secs(2))
-                .await;
+            cx.background_executor().timer(Duration::from_secs(2)).await;
             let _ = view.update(cx, |view, cx| {
                 view.copied = false;
                 cx.notify();
@@ -485,12 +479,17 @@ impl TwoFactor {
                     .when(available, |card| {
                         card.child(
                             row()
-                                .child(widgets::icon(IconName::FingerprintPattern, theme::TEXT_MUTED))
+                                .child(widgets::icon(
+                                    IconName::FingerprintPattern,
+                                    theme::TEXT_MUTED,
+                                ))
                                 .child(text(
                                     format!("{BIOMETRIC_NAME} / Passkey"),
                                     "Unlock using biometric authentication alongside 2FA",
                                 ))
-                                .children(enabled.then(|| widgets::status(theme::SUCCESS, "Active")))
+                                .children(
+                                    enabled.then(|| widgets::status(theme::SUCCESS, "Active")),
+                                )
                                 .child(
                                     Button::new("biometric-toggle")
                                         .small()
@@ -541,7 +540,10 @@ impl TwoFactor {
                     .child(
                         row()
                             .border_b_0()
-                            .child(text("Auto-Lock on Idle".into(), "Lock workspace after inactivity"))
+                            .child(text(
+                                "Auto-Lock on Idle".into(),
+                                "Lock workspace after inactivity",
+                            ))
                             .child(
                                 div()
                                     .flex()
@@ -559,7 +561,9 @@ impl TwoFactor {
                                                     Input::new(&self.minutes)
                                                         .small()
                                                         .w(px(72.))
-                                                        .aria_label("Custom idle timeout in minutes"),
+                                                        .aria_label(
+                                                            "Custom idle timeout in minutes",
+                                                        ),
                                                 )
                                                 .child(widgets::muted("min (1–1440)")),
                                         )
@@ -580,9 +584,15 @@ impl TwoFactor {
                     )
                     .child(
                         widgets::solid_button("disable-totp", widgets::ROSE, cx)
-                            .label(if self.busy { "Checking..." } else { "Disable 2FA" })
+                            .label(if self.busy {
+                                "Checking..."
+                            } else {
+                                "Disable 2FA"
+                            })
                             .disabled(self.busy || disable_empty)
-                            .on_click(cx.listener(|view, _, window, cx| view.disable_totp(window, cx))),
+                            .on_click(
+                                cx.listener(|view, _, window, cx| view.disable_totp(window, cx)),
+                            ),
                     ),
             )
             .children(self.error.clone().map(widgets::error_box))
@@ -627,7 +637,11 @@ impl TwoFactor {
                                 Button::new("copy-secret")
                                     .ghost()
                                     .xsmall()
-                                    .icon(if self.copied { IconName::Check } else { IconName::Copy })
+                                    .icon(if self.copied {
+                                        IconName::Check
+                                    } else {
+                                        IconName::Copy
+                                    })
                                     .label(if self.copied { "Copied" } else { "Copy" })
                                     .on_click(cx.listener(move |view, _, _, cx| {
                                         view.copy(secret.clone(), cx)
@@ -655,7 +669,11 @@ impl TwoFactor {
                         Button::new("totp-activate")
                             .primary()
                             .small()
-                            .label(if self.busy { "Verifying..." } else { "Activate 2FA" })
+                            .label(if self.busy {
+                                "Verifying..."
+                            } else {
+                                "Activate 2FA"
+                            })
                             .disabled(self.busy || !complete)
                             .on_click(cx.listener(|view, _, window, cx| view.enable(window, cx))),
                     ),

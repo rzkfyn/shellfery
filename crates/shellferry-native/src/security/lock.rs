@@ -40,7 +40,17 @@ fn complete_code(input: &str) -> bool {
 fn editing_key(key: &str) -> bool {
     matches!(
         key,
-        "a" | "c" | "v" | "x" | "y" | "z" | "left" | "right" | "backspace" | "delete" | "home" | "end"
+        "a" | "c"
+            | "v"
+            | "x"
+            | "y"
+            | "z"
+            | "left"
+            | "right"
+            | "backspace"
+            | "delete"
+            | "home"
+            | "end"
     )
 }
 
@@ -100,7 +110,9 @@ impl LockScreen {
                     view.update(cx, |view, cx| view.take_focus(window, cx));
                 }
                 cx.stop_propagation();
-            } else if (modifiers.control || modifiers.platform) && !modifiers.alt && !editing_key(key)
+            } else if (modifiers.control || modifiers.platform)
+                && !modifiers.alt
+                && !editing_key(key)
             {
                 cx.stop_propagation();
             }
@@ -240,7 +252,9 @@ impl LockScreen {
         let explanation = if biometric_only {
             format!("No authenticator app or recovery codes are configured. Unlock with {BIOMETRIC_NAME} / Passkey.")
         } else if biometric {
-            format!("Unlock with {BIOMETRIC_NAME} / Passkey or enter your 6-digit authenticator code.")
+            format!(
+                "Unlock with {BIOMETRIC_NAME} / Passkey or enter your 6-digit authenticator code."
+            )
         } else {
             "Enter your 6-digit authenticator code or an 8-character backup recovery code to unlock."
                 .into()

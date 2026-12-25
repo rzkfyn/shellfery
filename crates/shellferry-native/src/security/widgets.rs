@@ -37,9 +37,7 @@ pub fn icon(name: IconName, color: u32) -> Icon {
 }
 
 pub fn muted(text: impl Into<SharedString>) -> Div {
-    div()
-        .text_color(rgb(theme::TEXT_MUTED))
-        .child(text.into())
+    div().text_color(rgb(theme::TEXT_MUTED)).child(text.into())
 }
 
 fn message(name: IconName, text: String, color: u32, background: u32, border: u32) -> Div {

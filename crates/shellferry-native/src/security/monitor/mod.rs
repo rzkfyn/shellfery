@@ -153,9 +153,7 @@ impl MonitorPanel {
                 let done = matches!(message, Message::Ended(_) | Message::Unsupported);
                 // A stopped probe's late records belong to another session.
                 if stop.load(Ordering::SeqCst)
-                    || view
-                        .update(cx, |view, cx| view.take(message, cx))
-                        .is_err()
+                    || view.update(cx, |view, cx| view.take(message, cx)).is_err()
                     || done
                 {
                     return;
@@ -294,12 +292,7 @@ fn sparkline(history: Vec<f32>) -> impl IntoElement {
 impl MonitorPanel {
     fn body(&self, cx: &mut Context<Self>) -> AnyElement {
         let shown = &self.shown;
-        let note = |text: &'static str| {
-            div()
-                .p_3()
-                .child(widgets::muted(text))
-                .into_any_element()
-        };
+        let note = |text: &'static str| div().p_3().child(widgets::muted(text)).into_any_element();
         if shown.unsupported {
             return note("This server is not supported: it has no /proc to read.");
         }
@@ -342,9 +335,7 @@ impl MonitorPanel {
         };
         let [total, available, swap_total, swap_free] = record.mem;
         let memory = total.zip(available).map(|(t, a)| (t.saturating_sub(a), t));
-        let swap = swap_total
-            .zip(swap_free)
-            .map(|(t, f)| t.saturating_sub(f));
+        let swap = swap_total.zip(swap_free).map(|(t, f)| t.saturating_sub(f));
         let sample = &shown.sample;
 
         div()
@@ -411,11 +402,9 @@ impl MonitorPanel {
                         .map(|(name, used)| pair(name.clone(), format!("{used:.1}%"))),
                 ),
             )
-            .child(
-                div()
-                    .p_3()
-                    .child(widgets::muted("Monitoring stops when this panel is closed.")),
-            )
+            .child(div().p_3().child(widgets::muted(
+                "Monitoring stops when this panel is closed.",
+            )))
             .into_any_element()
     }
 }

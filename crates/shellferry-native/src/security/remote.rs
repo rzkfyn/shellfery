@@ -30,10 +30,7 @@ fn would_block(e: &ssh2::Error) -> bool {
     e.code() == ssh2::ErrorCode::Session(-37)
 }
 
-fn again<T>(
-    wait: Duration,
-    mut call: impl FnMut() -> Result<T, ssh2::Error>,
-) -> Result<T, String> {
+fn again<T>(wait: Duration, mut call: impl FnMut() -> Result<T, ssh2::Error>) -> Result<T, String> {
     let deadline = Instant::now() + wait;
     loop {
         match call() {
@@ -46,7 +43,11 @@ fn again<T>(
 }
 
 impl Exec {
-    pub fn open(sessions: &SessionManager, session_id: &str, command: &str) -> Result<Self, String> {
+    pub fn open(
+        sessions: &SessionManager,
+        session_id: &str,
+        command: &str,
+    ) -> Result<Self, String> {
         // libssh2 keeps one channel-open in progress per connection.
         static OPENING: Mutex<()> = Mutex::new(());
         let active = sessions.get_session(session_id).ok_or("Not connected")?;

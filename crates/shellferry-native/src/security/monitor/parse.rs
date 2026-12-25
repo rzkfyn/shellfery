@@ -159,11 +159,10 @@ pub fn compare(before: &Record, now: &Record, seconds: f64) -> Sample {
     let mut sample = Sample::default();
     let total = match (before.cpu, now.cpu) {
         (Some(a), Some(b)) => b.0.checked_sub(a.0).filter(|&t| t > 0).inspect(|&total| {
-            sample.cpu_percent = b
-                .1
-                .checked_sub(a.1)
-                .filter(|&idle| idle <= total)
-                .map(|idle| (total - idle) as f32 * 100. / total as f32);
+            sample.cpu_percent =
+                b.1.checked_sub(a.1)
+                    .filter(|&idle| idle <= total)
+                    .map(|idle| (total - idle) as f32 * 100. / total as f32);
         }),
         _ => None,
     };
