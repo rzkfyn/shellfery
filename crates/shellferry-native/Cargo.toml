@@ -8,12 +8,36 @@ publish = false
 
 [dependencies]
 shellferry-core = { path = "../shellferry-core" }
-gpui-kit = "1.1"
+# The grammars are for the file editor.
+gpui-kit = { version = "1.1", features = [
+    "tree-sitter-bash",
+    "tree-sitter-css",
+    "tree-sitter-go",
+    "tree-sitter-html",
+    "tree-sitter-javascript",
+    "tree-sitter-lua",
+    "tree-sitter-markdown",
+    "tree-sitter-markdown-inline",
+    "tree-sitter-python",
+    "tree-sitter-rust",
+    "tree-sitter-sql",
+    "tree-sitter-toml",
+    "tree-sitter-tsx",
+    "tree-sitter-typescript",
+    "tree-sitter-yaml",
+] }
 alacritty_terminal = "0.26"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 uuid = { version = "1.10", features = ["v4"] }
 anyhow = "1"
+# Local time for the file list.
+jiff = "0.2"
+
+# Dragging files out of the window: GPUI does it only on macOS and Wayland.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+drag = "2.1.1"
+raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }
