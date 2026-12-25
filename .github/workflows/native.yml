@@ -15,12 +15,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: windows-latest
-            binary: shellferry-native.exe
-          - platform: ubuntu-22.04
-            binary: shellferry-native
-          - platform: macos-latest
-            binary: shellferry-native
+          - name: windows-x64
+            platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            test: true
+          - name: linux-x64
+            platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            test: true
+          - name: macos-arm64
+            platform: macos-latest
+            target: aarch64-apple-darwin
+            test: true
+          # Cross-compiled on Apple silicon; the tests already ran on the arm64 job.
+          - name: macos-x64
+            platform: macos-latest
+            target: x86_64-apple-darwin
+            test: false
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -32,29 +43,106 @@ jobs:
           sudo apt-get install -y build-essential pkg-config clang cmake libssl-dev libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libasound2-dev libzstd-dev
 
       - uses: dtolnay/rust-toolchain@1.101.0
+        with:
+          targets: ${{ matrix.target }}
 
       - uses: swatinem/rust-cache@v2
         with:
+          key: ${{ matrix.target }}
           workspaces: |
             crates/shellferry-core
             crates/shellferry-native
 
       - name: Test core
+        if: matrix.test
         working-directory: crates/shellferry-core
         run: cargo test --locked
 
       - name: Test native
+        if: matrix.test
         working-directory: crates/shellferry-native
         run: cargo test --locked
 
       - name: Build native (release)
         working-directory: crates/shellferry-native
-        run: cargo build --release --locked
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Read the version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/shellferry-native/Cargo.toml | head -n 1)
+          test -n "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # None of the packages is code-signed.
+      - name: Package for Windows
+        if: runner.os == 'Windows'
+        working-directory: crates/shellferry-native
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # packaging/windows.iss reads the binary from target\release.
+          New-Item -ItemType Directory -Force dist, portable, target/release | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/shellferry-native.exe target/release/
+          Copy-Item target/release/shellferry-native.exe, ../../LICENSE portable/
+          Compress-Archive -Path portable/* -DestinationPath "dist/ShellFerry-Native-$env:VERSION-windows-x64-portable.zip"
+          choco install innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" packaging\windows.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package for macOS
+        if: runner.os == 'macOS'
+        working-directory: crates/shellferry-native
+        run: |
+          app="staging/ShellFerry Native.app/Contents"
+          mkdir -p "$app/MacOS" "$app/Resources" dist
+          cp target/${{ matrix.target }}/release/shellferry-native "$app/MacOS/"
+          cp ../../src-tauri/icons/icon.icns "$app/Resources/"
+          cp ../../LICENSE "$app/Resources/"
+          sed "s/@VERSION@/$VERSION/g" packaging/Info.plist > "$app/Info.plist"
+          plutil -lint "$app/Info.plist"
+          # An ad-hoc seal, not a signature: without it Apple silicon calls the download damaged.
+          codesign --force --sign - "staging/ShellFerry Native.app"
+          ln -s /Applications staging/Applications
+          hdiutil create -volname "ShellFerry Native" -srcfolder staging -ov -format UDZO "dist/ShellFerry-Native-$VERSION-${{ matrix.name }}.dmg"
+
+      - name: Package for Linux
+        if: runner.os == 'Linux'
+        working-directory: crates/shellferry-native
+        run: |
+          id=io.github.rzkfyn.shellferry.native
+          binary=target/${{ matrix.target }}/release/shellferry-native
+          mkdir -p dist
+          root=deb
+          install -Dm755 "$binary" "$root/usr/bin/shellferry-native"
+          install -Dm644 packaging/$id.desktop "$root/usr/share/applications/$id.desktop"
+          install -Dm644 ../../src-tauri/icons/128x128.png "$root/usr/share/icons/hicolor/128x128/apps/$id.png"
+          install -Dm644 ../../LICENSE "$root/usr/share/doc/shellferry-native/copyright"
+          mkdir -p "$root/DEBIAN"
+          printf '%s\n' \
+            'Package: shellferry-native' \
+            "Version: $VERSION" \
+            'Architecture: amd64' \
+            'Maintainer: ShellFerry <noreply@github.com>' \
+            'Section: net' \
+            'Priority: optional' \
+            'Depends: libc6, libgcc-s1, libfontconfig1, libfreetype6, libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libxcb1, libwayland-client0, libvulkan1' \
+            'Description: SSH and SFTP client without a WebView' \
+            > "$root/DEBIAN/control"
+          dpkg-deb --root-owner-group --build "$root" "dist/shellferry-native_${VERSION}_amd64.deb"
+
+          tree="shellferry-native-$VERSION-linux-x64"
+          install -Dm755 "$binary" "$tree/shellferry-native"
+          install -Dm644 packaging/$id.desktop "$tree/$id.desktop"
+          install -Dm644 ../../src-tauri/icons/128x128.png "$tree/$id.png"
+          install -Dm644 ../../LICENSE "$tree/LICENSE"
+          tar -czf "dist/$tree.tar.gz" "$tree"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: shellferry-native-${{ matrix.platform }}
-          path: crates/shellferry-native/target/release/${{ matrix.binary }}
+          name: shellferry-native-${{ matrix.name }}
+          path: crates/shellferry-native/dist/*
           if-no-files-found: error
 
   tauri:

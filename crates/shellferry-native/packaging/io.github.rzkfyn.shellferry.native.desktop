@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ShellFerry Native
+Comment=SSH and SFTP client
+Exec=shellferry-native
+Icon=io.github.rzkfyn.shellferry.native
+Terminal=false
+Categories=Network;RemoteAccess;
+StartupWMClass=io.github.rzkfyn.shellferry.native
