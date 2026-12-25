@@ -29,7 +29,7 @@ impl HistoryPanel {
             .into_iter()
             .map(|range| {
                 let style = HighlightStyle {
-                    color: Some(rgb(theme::WARNING).into()),
+                    color: Some(rgb(ui.warning).into()),
                     font_weight: Some(FontWeight::BOLD),
                     ..Default::default()
                 };
@@ -74,7 +74,7 @@ impl HistoryPanel {
                         div()
                             .h(px(15.))
                             .text_size(px(10.))
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(ui.text_muted))
                             .child(when),
                     )
                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
@@ -86,7 +86,7 @@ impl HistoryPanel {
                     .xsmall()
                     .icon(
                         Icon::new(IconName::Star)
-                            .when(starred, |icon| icon.text_color(rgb(theme::WARNING))),
+                            .when(starred, |icon| icon.text_color(rgb(ui.warning))),
                     )
                     .selected(starred)
                     .disabled(blocked.is_some())
@@ -97,6 +97,7 @@ impl HistoryPanel {
 
     /// What stands in for the list: loading, error or empty.
     fn placeholder(&self, cx: &App) -> Option<AnyElement> {
+        let ui = theme::current(cx).ui;
         let message = |text: String, colour: u32| {
             div()
                 .p_3()
@@ -109,11 +110,11 @@ impl HistoryPanel {
             _ if !self.rows.is_empty() => None,
             _ if self.favorites && searching => Some(message(
                 "No commands match your search.".into(),
-                theme::TEXT_MUTED,
+                ui.text_muted,
             )),
             _ if self.favorites => Some(message(
                 "No favorites yet. Star a command to keep it here.".into(),
-                theme::TEXT_MUTED,
+                ui.text_muted,
             )),
             Load::Loading => Some(
                 div()
@@ -124,12 +125,12 @@ impl HistoryPanel {
                     .child("Reading history…")
                     .into_any_element(),
             ),
-            Load::Failed(error) => Some(message(error.clone(), theme::DANGER)),
+            Load::Failed(error) => Some(message(error.clone(), ui.danger)),
             Load::Ready(_) if searching => Some(message(
                 "No commands match your search.".into(),
-                theme::TEXT_MUTED,
+                ui.text_muted,
             )),
-            Load::Ready(_) => Some(message("The history is empty.".into(), theme::TEXT_MUTED)),
+            Load::Ready(_) => Some(message("The history is empty.".into(), ui.text_muted)),
         }
     }
 }
@@ -228,7 +229,7 @@ impl Render for HistoryPanel {
                     div()
                         .px_2()
                         .pb_1()
-                        .text_color(rgb(theme::WARNING))
+                        .text_color(rgb(ui.warning))
                         .child(notice),
                 )
             })
@@ -242,7 +243,7 @@ impl Render for HistoryPanel {
                     .border_t_1()
                     .border_color(rgb(ui.line))
                     .text_size(px(11.))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(ui.text_muted))
                     .child("Click to fill the terminal, press Enter to run.")
                     .child("Commands of the running session usually appear after logout.")
                     .children(hidden),

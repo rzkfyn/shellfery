@@ -14,9 +14,6 @@ use super::find::Matches;
 use super::links::Link;
 use crate::common::theme::TerminalColors;
 
-const MATCH_BG: u32 = 0x3e4451ff;
-const ACTIVE_MATCH_BG: u32 = 0xf59e0bff;
-
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Style {
     pub fg: u32,
@@ -119,13 +116,19 @@ pub fn snapshot<T: EventListener>(
             std::mem::swap(&mut fg, &mut bg);
         }
         if flags.contains(Flags::DIM) {
-            fg = (fg >> 1) & 0x7f7f7f;
+            // Halfway to the background: fainter on light themes too.
+            fg = ((fg & 0xfefefe) + (bg & 0xfefefe)) >> 1;
         }
         if bg != theme.background {
             push_quad(&mut snap.backgrounds, row, col..col + width, bg << 8 | 0xff);
         }
         if let Some(active) = matches.and_then(|m| m.at(indexed.point)) {
-            let colour = if active { ACTIVE_MATCH_BG } else { MATCH_BG };
+            // Translucent, so the text stays readable on light and dark themes.
+            let colour = if active {
+                theme.ansi[3] << 8 | 0x80
+            } else {
+                theme.foreground << 8 | 0x33
+            };
             push_quad(&mut selection, row, col..col + width, colour);
         }
         if content.selection.is_some_and(|s| s.contains(indexed.point)) {
