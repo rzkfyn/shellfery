@@ -2,8 +2,9 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _};
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::slider::Slider;
+use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -122,7 +123,9 @@ impl SettingsDialog {
             cx.notify();
         }));
         let control = if custom {
-            Input::new(&input).small().into_any_element()
+            widgets::input(&input, cx)
+                .font_family(widgets::MONO)
+                .into_any_element()
         } else {
             let names = presets.iter().map(|(name, _)| (*name).into()).collect();
             widgets::dropdown(
@@ -154,18 +157,26 @@ impl SettingsDialog {
             )
             .into_any_element()
         };
-        section(
-            title,
-            description,
-            div()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap_1()
-                .child(div().w_full().child(control))
-                .child(toggle),
-            cx,
-        )
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .pt_3()
+            .border_t_1()
+            .border_color(rgb(widgets::ui(cx).line))
+            .child(
+                div()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                            .child(toggle),
+                    )
+                    .child(widgets::muted(cx).child(description)),
+            )
+            .child(control)
     }
 
     pub(super) fn appearance(&mut self, cx: &mut Context<Self>) -> Div {
@@ -191,10 +202,11 @@ impl SettingsDialog {
             )
             .child(
                 div()
-                    .flex()
-                    .flex_wrap()
+                    .grid()
+                    .grid_cols(3)
                     .gap_2()
                     .children(theme::PRESETS.iter().map(|preset| {
+                        let active = preset.id == current;
                         let swatch = |colour: u32| {
                             div()
                                 .size_3()
@@ -205,18 +217,41 @@ impl SettingsDialog {
                         };
                         Button::new(preset.id)
                             .outline()
-                            .small()
-                            .w(px(148.))
-                            .selected(preset.id == current)
+                            .xsmall()
+                            .h(px(54.))
+                            .px_2p5()
+                            .rounded(px(8.))
+                            .when(active, |b| {
+                                b.bg(rgb(ui.surface)).border_color(rgb(ui.accent))
+                            })
+                            .toggled(active)
                             .accessibility_label(preset.name)
                             .child(
                                 div()
+                                    .w_full()
                                     .flex()
                                     .items_center()
                                     .justify_between()
                                     .gap_2()
-                                    .w(px(128.))
-                                    .child(div().truncate().child(preset.name))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .child(
+                                                div()
+                                                    .truncate()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .child(preset.name),
+                                            )
+                                            .child(
+                                                widgets::muted(cx)
+                                                    .text_size(px(11.))
+                                                    .font_family(widgets::MONO)
+                                                    .child(format!(
+                                                        "#{:06x}",
+                                                        preset.terminal.background
+                                                    )),
+                                            ),
+                                    )
                                     .child(
                                         div()
                                             .flex()
@@ -239,17 +274,27 @@ impl SettingsDialog {
                 ),
             );
 
-        let step = |id: &'static str, glyph, label: &'static str, delta: f32, disabled: bool| {
+        let step = |id: &'static str,
+                    glyph,
+                    label: &'static str,
+                    delta: f32,
+                    disabled: bool,
+                    cx: &mut Context<Self>| {
             Button::new(id)
                 .outline()
-                .small()
+                .xsmall()
+                .size(px(28.))
                 .icon(icon(glyph))
                 .accessibility_label(label)
                 .tooltip(label)
                 .disabled(disabled)
-                .on_click(move |_, _, cx| {
-                    settings::update(cx, |s| s.font_size = (s.font_size + delta).clamp(10., 24.))
-                })
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    let size = (settings::get(cx).font_size + delta).clamp(10., 24.);
+                    settings::update(cx, |s| s.font_size = size);
+                    view.font_size
+                        .update(cx, |slider, cx| slider.set_value(size, window, cx));
+                    cx.notify();
+                }))
         };
         let size = div()
             .flex_1()
@@ -259,7 +304,12 @@ impl SettingsDialog {
                     .justify_between()
                     .font_weight(FontWeight::MEDIUM)
                     .child(format!("Font Size ({}px)", now.font_size))
-                    .child(widgets::muted(cx).child("Cmd/Ctrl + / -")),
+                    .child(
+                        widgets::muted(cx)
+                            .text_size(px(11.))
+                            .font_family(widgets::MONO)
+                            .child("Cmd/Ctrl + / -"),
+                    ),
             )
             .child(
                 div()
@@ -273,13 +323,20 @@ impl SettingsDialog {
                         "Decrease font size",
                         -1.,
                         now.font_size <= 10.,
+                        cx,
                     ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(Slider::new(&self.font_size).accessibility_label("Font size")),
+                    )
                     .child(step(
                         "font-larger",
                         IconName::Plus,
                         "Increase font size",
                         1.,
                         now.font_size >= 24.,
+                        cx,
                     )),
             );
         let line_height = widgets::field(

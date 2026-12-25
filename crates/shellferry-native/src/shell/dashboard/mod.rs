@@ -94,9 +94,8 @@ impl Dashboard {
     fn delete_button(&self, ix: usize, conn: &SavedConnection, cx: &mut Context<Self>) -> Button {
         let id = conn.id.clone();
         if self.confirm_delete.as_ref() == Some(&conn.id) {
-            return Button::new(("confirm-delete", ix))
+            return widgets::button(("confirm-delete", ix))
                 .danger()
-                .small()
                 .label("Confirm")
                 .track_focus(&self.confirm_focus)
                 .on_click(cx.listener(move |view, _, _, cx| {
@@ -113,9 +112,7 @@ impl Dashboard {
                     });
                 }));
         }
-        Button::new(("delete", ix))
-            .ghost()
-            .small()
+        widgets::icon_button(("delete", ix))
             .icon(icon(IconName::Trash))
             .accessibility_label(format!("Delete profile {}", conn.name))
             .tooltip("Delete profile")
@@ -240,9 +237,8 @@ impl Dashboard {
                     .child(rows::short_date(conn.updated_at)),
             )
             .child(
-                Button::new(("connect", ix))
+                widgets::button(("connect", ix))
                     .custom(soft)
-                    .small()
                     .icon(icon(IconName::ArrowRight))
                     .label(if busy { "Connecting..." } else { "Connect" })
                     .tooltip("Connect session")
@@ -254,9 +250,7 @@ impl Dashboard {
                     })),
             )
             .child(
-                Button::new(("edit", ix))
-                    .ghost()
-                    .small()
+                widgets::icon_button(("edit", ix))
                     .icon(icon(IconName::Pencil))
                     .accessibility_label(format!("Edit profile {}", conn.name))
                     .tooltip("Edit profile")
@@ -266,9 +260,7 @@ impl Dashboard {
                     }),
             )
             .child(
-                Button::new(("duplicate", ix))
-                    .ghost()
-                    .small()
+                widgets::icon_button(("duplicate", ix))
                     .icon(icon(IconName::Copy))
                     .accessibility_label(format!("Duplicate profile {}", conn.name))
                     .tooltip("Duplicate profile")
@@ -438,11 +430,16 @@ impl Render for Dashboard {
         self.rows = rows;
 
         let view = cx.entity();
-        div().size_full().bg(rgb(widgets::ui(cx).app)).child(
-            list(self.list.clone(), move |ix, window, cx| {
-                view.update(cx, |view, cx| view.row(ix, window, cx))
-            })
-            .size_full(),
-        )
+        div()
+            .size_full()
+            .bg(rgb(widgets::ui(cx).app))
+            .text_size(px(12.))
+            .line_height(relative(4. / 3.))
+            .child(
+                list(self.list.clone(), move |ix, window, cx| {
+                    view.update(cx, |view, cx| view.row(ix, window, cx))
+                })
+                .size_full(),
+            )
     }
 }

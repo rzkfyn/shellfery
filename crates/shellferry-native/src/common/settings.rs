@@ -58,7 +58,6 @@ pub struct Settings {
     pub file_double_click_action: DoubleClickAction,
     pub file_editor_type: FileEditor,
     pub custom_editor_command: String,
-    pub send_crash_reports: bool,
     // The React app keeps these two outside its settings object.
     pub terminal_theme: String,
     /// Width of the terminal in split view, 20 to 80.
@@ -66,7 +65,6 @@ pub struct Settings {
     // One-time flags, outside the React settings object too.
     pub theme_picked: bool,
     pub import_offered: bool,
-    pub privacy_acknowledged: bool,
     pub vault_banner_dismissed: bool,
     // The SFTP view: the React app keeps these in localStorage.
     /// Width of the local column, 20 to 80.
@@ -100,12 +98,10 @@ impl Default for Settings {
             file_double_click_action: DoubleClickAction::Transfer,
             file_editor_type: FileEditor::Builtin,
             custom_editor_command: String::new(),
-            send_crash_reports: true,
             terminal_theme: "midnight".into(),
             terminal_split_percent: 50.,
             theme_picked: false,
             import_offered: false,
-            privacy_acknowledged: false,
             vault_banner_dismissed: false,
             sftp_split_percent: 50.,
             sftp_local_tree_percent: 35.,

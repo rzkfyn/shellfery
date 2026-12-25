@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _};
+use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use shellferry_core::storage::SavedConnection;
@@ -211,9 +211,8 @@ impl ImportExport {
                  (.json)",
             ))
             .child(
-                Button::new("select-file")
+                widgets::button("select-file")
                     .primary()
-                    .small()
                     .label("Select File")
                     .loading(self.busy)
                     .disabled(self.busy)
@@ -247,6 +246,7 @@ impl ImportExport {
             .border_color(rgb(ui.line))
             .child(
                 Checkbox::new(("item", ix))
+                    .xsmall()
                     .accessibility_label(format!("Import {}", conn.name))
                     .checked(item.selected)
                     .on_click(cx.listener(move |view, checked, _, cx| {
@@ -295,6 +295,7 @@ impl ImportExport {
                     .gap_3()
                     .child(
                         Checkbox::new("select-all")
+                            .xsmall()
                             .label(format!("Select All ({})", self.items.len()))
                             .checked(all)
                             .on_click(cx.listener(|view, checked, _, cx| {
@@ -349,7 +350,7 @@ impl ImportExport {
             .child(
                 Button::new("different-file")
                     .link()
-                    .small()
+                    .xsmall()
                     .label("Select different file")
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.items.clear();
@@ -357,9 +358,8 @@ impl ImportExport {
                     })),
             )
             .child(
-                Button::new("run-import")
+                widgets::button("run-import")
                     .primary()
-                    .small()
                     .icon(icon(IconName::Upload))
                     .label(if self.pending > 0 {
                         "Importing...".to_string()
@@ -388,24 +388,37 @@ impl Render for ImportExport {
                    glyph: IconName,
                    label: &'static str,
                    cx: &mut Context<Self>| {
-            Button::new(id)
-                .ghost()
-                .small()
-                .icon(icon(glyph))
-                .label(label)
-                .selected(self.exporting == exporting)
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.exporting = exporting;
-                    view.error = None;
-                    view.summary = None;
-                    cx.notify();
-                }))
+            let selected = self.exporting == exporting;
+            let ui = widgets::ui(cx);
+            // The React tabs: underlined when selected.
+            div()
+                .border_b_2()
+                .border_color(if selected {
+                    Hsla::from(rgb(ui.accent))
+                } else {
+                    transparent_black()
+                })
+                .child(
+                    widgets::button(id)
+                        .ghost()
+                        .h(px(40.))
+                        .px_0()
+                        .icon(icon(glyph))
+                        .label(label)
+                        .toggled(selected)
+                        .text_color(rgb(if selected { ui.accent } else { ui.text_dim }))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.exporting = exporting;
+                            view.error = None;
+                            view.summary = None;
+                            cx.notify();
+                        })),
+                )
         };
         let tabs = div()
             .flex()
-            .gap_4()
+            .gap_6()
             .px_5()
-            .py_1()
             .border_b_1()
             .border_color(rgb(ui.line))
             .child(tab(

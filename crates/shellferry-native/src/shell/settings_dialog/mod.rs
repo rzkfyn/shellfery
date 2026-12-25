@@ -9,7 +9,9 @@ mod terminal;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{Selectable as _, Sizable as _};
+use gpui_kit::component::slider::{SliderEvent, SliderState};
+use gpui_kit::component::Sizable as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::widgets::{self, icon};
@@ -45,6 +47,7 @@ pub struct SettingsDialog {
     terminal_font: Font,
     app_font: Font,
     editor_command: Entity<InputState>,
+    font_size: Entity<SliderState>,
 }
 
 /// An input that writes each change into the settings.
@@ -106,8 +109,24 @@ impl SettingsDialog {
             window,
             cx,
         );
+        let font_size = cx.new(|_| {
+            SliderState::new()
+                .min(10.)
+                .max(24.)
+                .step(1.)
+                .default_value(now.font_size)
+        });
+        cx.subscribe(&font_size, |_, _, event: &SliderEvent, cx| {
+            let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
+            let value = value.start();
+            settings::update(cx, |s| s.font_size = value);
+            cx.notify();
+        })
+        .detach();
         Self {
             tab,
+            font_size,
+
             terminal_font,
             app_font,
             editor_command,
@@ -123,7 +142,6 @@ impl SettingsDialog {
                 terminal_split_percent: s.terminal_split_percent,
                 theme_picked: s.theme_picked,
                 import_offered: s.import_offered,
-                privacy_acknowledged: s.privacy_acknowledged,
                 vault_banner_dismissed: s.vault_banner_dismissed,
                 ..Settings::default()
             }
@@ -149,14 +167,33 @@ impl Render for SettingsDialog {
             .border_r_1()
             .border_color(rgb(ui.line))
             .children(TABS.map(|(tab, label, glyph)| {
+                let active = self.tab == tab;
                 Button::new(label)
                     .ghost()
-                    .small()
+                    .xsmall()
                     .w_full()
-                    .justify_start()
-                    .icon(icon(glyph))
-                    .label(label)
-                    .selected(self.tab == tab)
+                    .h(px(30.))
+                    .px_2p5()
+                    .border_1()
+                    .border_color(transparent_black())
+                    .when(active, |b| b.bg(rgb(ui.surface)).border_color(rgb(ui.line)))
+                    .toggled(active)
+                    .accessibility_label(label)
+                    // A child: the button centres its own label row.
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap_2p5()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(icon(glyph).text_color(rgb(if active {
+                                ui.accent
+                            } else {
+                                ui.text_muted
+                            })))
+                            .child(label),
+                    )
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.tab = tab;
                         cx.notify();

@@ -85,8 +85,8 @@ impl Changelog {
                             div()
                                 .flex()
                                 .gap_2()
-                                .child(release.tag.clone())
-                                .child(widgets::muted(cx).child(marks)),
+                                .child(div().text_size(px(14.)).child(release.tag.clone()))
+                                .child(widgets::muted(cx).text_size(px(11.)).child(marks)),
                         )
                         .child(widgets::muted(cx).child(date(&release.published))),
                 )
@@ -134,7 +134,8 @@ impl Changelog {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(15.))
+                            .text_size(px(16.))
+                            .line_height(px(24.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(release.name.clone()),
                     )
@@ -144,9 +145,7 @@ impl Changelog {
                     ),
             )
             .child(
-                Button::new("view-on-github")
-                    .outline()
-                    .small()
+                widgets::button("view-on-github")
                     .icon(icon(IconName::ExternalLink))
                     .label("View on GitHub")
                     .on_click(move |_, _, cx| cx.open_url(&url)),
@@ -158,11 +157,17 @@ impl Changelog {
                 .child("No release notes provided for this version.")
         } else {
             let id = SharedString::from(format!("notes-{}", release.tag));
-            div().flex_1().min_h_0().p_5().child(
-                TextView::markdown(id, release.notes.clone())
-                    .selectable(true)
-                    .scrollable(true),
-            )
+            div()
+                .flex_1()
+                .min_h_0()
+                .p_5()
+                .text_size(px(14.))
+                .line_height(px(20.))
+                .child(
+                    TextView::markdown(id, release.notes.clone())
+                        .selectable(true)
+                        .scrollable(true),
+                )
         };
         pane.child(head).child(body)
     }
@@ -219,7 +224,8 @@ impl Render for Changelog {
                         div()
                             .child(
                                 div()
-                                    .text_size(px(15.))
+                                    .text_size(px(16.))
+                                    .line_height(px(24.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child("Changelog"),
                             )
@@ -241,9 +247,7 @@ impl Render for Changelog {
                     .flex()
                     .gap_2()
                     .child(
-                        Button::new("refresh")
-                            .outline()
-                            .small()
+                        widgets::button("refresh")
                             .icon(icon(IconName::RefreshCw))
                             .label("Check for updates")
                             .loading(checking)
@@ -251,9 +255,7 @@ impl Render for Changelog {
                             .on_click(|_, _, cx| update::check(true, cx)),
                     )
                     .child(
-                        Button::new("close-changelog")
-                            .ghost()
-                            .small()
+                        widgets::icon_button("close-changelog")
                             .icon(icon(IconName::X))
                             .accessibility_label("Close changelog")
                             .tooltip("Close (Esc)")

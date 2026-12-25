@@ -3,10 +3,10 @@
 mod lists;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogId;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -325,13 +325,12 @@ impl Form {
     }
 
     fn credentials(&self, cx: &mut Context<Self>) -> Div {
-        let small = |input: &Entity<InputState>| Input::new(input).small();
+        let small = |input: &Entity<InputState>, cx: &App| widgets::input(input, cx);
         let auth = |auth: AuthType, label: &'static str, glyph, cx: &mut Context<Self>| {
             let selected = self.auth == auth;
-            Button::new(label)
-                .small()
+            widgets::button(label)
                 .flex_1()
-                .map(|b| if selected { b.primary() } else { b.outline() })
+                .map(|b| if selected { b.primary() } else { b })
                 .icon(icon(glyph))
                 .label(label)
                 .toggled(selected)
@@ -346,23 +345,23 @@ impl Form {
             .gap_3()
             .flex_1()
             .min_w_0()
-            .child(widgets::field("Profile Name", small(&self.name)))
+            .child(widgets::field("Profile Name", small(&self.name, cx)))
             .child(widgets::field(
                 "Folder / Group (Optional)",
-                small(&self.folder),
+                small(&self.folder, cx),
             ))
             .child(
                 div()
                     .flex()
                     .gap_2()
                     .child(
-                        widgets::field("Host / IP Target *", small(&self.host))
+                        widgets::field("Host / IP Target *", small(&self.host, cx))
                             .flex_1()
                             .min_w_0(),
                     )
-                    .child(widgets::field("Port", small(&self.port)).w(px(90.))),
+                    .child(widgets::field("Port", small(&self.port, cx)).w(px(90.))),
             )
-            .child(widgets::field("Username *", small(&self.username)))
+            .child(widgets::field("Username *", small(&self.username, cx)))
             .child(widgets::field(
                 "Authentication Method",
                 div()
@@ -373,11 +372,11 @@ impl Form {
             ))
             .map(|column| {
                 if self.auth == AuthType::Password {
-                    column.child(widgets::field("Password", small(&self.password)))
+                    column.child(widgets::field("Password", small(&self.password, cx)))
                 } else {
-                    let browse = Button::new("browse")
-                        .outline()
-                        .small()
+                    let browse = widgets::button("browse")
+                        .w(px(32.))
+                        .px_0()
                         .icon(icon(IconName::FolderOpen))
                         .accessibility_label("Browse for private key file")
                         .tooltip("Browse Files")
@@ -388,17 +387,18 @@ impl Form {
                             div()
                                 .flex()
                                 .gap_1p5()
-                                .child(div().flex_1().min_w_0().child(small(&self.key_path)))
+                                .child(div().flex_1().min_w_0().child(small(&self.key_path, cx)))
                                 .child(browse),
                         ))
                         .child(widgets::field(
                             "Passphrase (Optional)",
-                            small(&self.passphrase),
+                            small(&self.passphrase, cx),
                         ))
                 }
             })
             .child(
                 Checkbox::new("remember")
+                    .xsmall()
                     .label("Remember password/passphrase in profile")
                     .checked(self.remember)
                     .on_click(cx.listener(|view, checked, _, cx| {
@@ -448,25 +448,21 @@ impl Render for Form {
             );
         let footer = widgets::dialog_footer(cx)
             .child(
-                Button::new("cancel")
+                widgets::button("cancel")
                     .ghost()
-                    .small()
                     .label("Cancel")
                     .on_click(|_, window, cx| window.close_dialog(cx)),
             )
             .child(
-                Button::new("save")
-                    .outline()
-                    .small()
+                widgets::button("save")
                     .icon(icon(IconName::Save))
                     .label("Save")
                     .disabled(disabled)
                     .on_click(cx.listener(|view, _, window, cx| view.save(window, cx))),
             )
             .child(
-                Button::new("save-connect")
+                widgets::button("save-connect")
                     .primary()
-                    .small()
                     .icon(icon(IconName::ArrowRight))
                     .label(if self.busy {
                         "Connecting..."

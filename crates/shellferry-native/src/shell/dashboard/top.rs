@@ -3,7 +3,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
 use gpui_kit::component::{Selectable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -48,9 +47,9 @@ impl Dashboard {
 
         let segment =
             |id: &'static str, glyph: IconName, label: &'static str, tip: &'static str| {
-                Button::new(id)
+                widgets::button(id)
                     .ghost()
-                    .small()
+                    .h(px(28.))
                     .icon(icon(glyph))
                     .label(label)
                     .tooltip(tip)
@@ -71,9 +70,9 @@ impl Dashboard {
                       label: &'static str,
                       on: bool,
                       tip: SharedString| {
-            Button::new(id)
+            widgets::button(id)
                 .ghost()
-                .small()
+                .h(px(28.))
                 .icon(icon(glyph).text_color(rgb(if on { ui.text_dim } else { ui.text_muted })))
                 .label(label)
                 .tooltip(tip)
@@ -81,7 +80,7 @@ impl Dashboard {
                     if on {
                         b.child(div().size_1p5().rounded_full().bg(rgb(ui.success)))
                     } else {
-                        b.child(widgets::muted(cx).child("Off"))
+                        b.child(widgets::off_mark(cx))
                     }
                 })
         };
@@ -106,6 +105,7 @@ impl Dashboard {
         let security = div()
             .flex()
             .items_center()
+            .h(px(30.))
             .rounded_md()
             .bg(rgb(ui.surface))
             .border_1()
@@ -138,13 +138,13 @@ impl Dashboard {
                         "vault",
                         IconName::Shield,
                         "Vault",
-                        "Master Password Vault (open Security)",
+                        "Master Password Vault",
                     ))
                     .map(|d| {
                         if status.is_encrypted {
                             d.child(div().mr_2().size_1p5().rounded_full().bg(rgb(vault_dot)))
                         } else {
-                            d.child(widgets::muted(cx).mr_2().child("Off"))
+                            d.child(widgets::off_mark(cx).mr_2())
                         }
                     }),
             )
@@ -152,7 +152,7 @@ impl Dashboard {
                 group.child(
                     Button::new("lock-vault")
                         .ghost()
-                        .small()
+                        .xsmall()
                         .icon(icon(IconName::Lock))
                         .label("Lock")
                         .tooltip("Lock Vault now")
@@ -206,9 +206,7 @@ impl Dashboard {
                     .gap_2p5()
                     .child(security)
                     .child(
-                        Button::new("dashboard-settings")
-                            .outline()
-                            .small()
+                        widgets::button("dashboard-settings")
                             .icon(icon(IconName::Settings))
                             .label("Settings")
                             .tooltip("Preferences & Typography Settings (Cmd/Ctrl+,)")
@@ -217,9 +215,7 @@ impl Dashboard {
                             }),
                     )
                     .child(
-                        Button::new("import-export")
-                            .outline()
-                            .small()
+                        widgets::button("import-export")
                             .icon(icon(IconName::ArrowUpDown))
                             .label("Import / Export")
                             .tooltip(if locked {
@@ -236,9 +232,8 @@ impl Dashboard {
                             }),
                     )
                     .child(
-                        Button::new("dashboard-new")
+                        widgets::button("dashboard-new")
                             .primary()
-                            .small()
                             .icon(icon(IconName::Plus))
                             .label("New Connection")
                             .on_click(|_, window, cx| connection_form::open(None, window, cx)),
@@ -287,16 +282,13 @@ impl Dashboard {
                         .items_center()
                         .gap_2()
                         .child(
-                            Button::new("set-master")
-                                .outline()
-                                .small()
+                            widgets::button("set-master")
+                                .h(px(26.))
                                 .label("Set Master Password")
                                 .on_click(|_, window, cx| security::open_vault(window, cx)),
                         )
                         .child(
-                            Button::new("dismiss-reminder")
-                                .ghost()
-                                .xsmall()
+                            widgets::icon_button("dismiss-reminder")
                                 .icon(icon(IconName::X))
                                 .accessibility_label("Dismiss reminder")
                                 .tooltip("Dismiss reminder")
@@ -331,8 +323,8 @@ impl Dashboard {
             .mb_4()
             .child(
                 div().flex_1().max_w(px(448.)).child(
-                    Input::new(&self.search)
-                        .small()
+                    widgets::input(&self.search, cx)
+                        .bg(rgb(ui.surface))
                         .prefix(icon(IconName::Search).text_color(rgb(ui.text_muted)))
                         .aria_label("Search connection profiles"),
                 ),
@@ -349,6 +341,8 @@ impl Dashboard {
                     let selected = self.folder == folder;
                     Button::new(("chip", ix))
                         .xsmall()
+                        .h(px(24.))
+                        .px_2p5()
                         .map(|b| if selected { b.primary() } else { b.outline() })
                         .label(label)
                         .selected(selected)
@@ -415,9 +409,8 @@ pub(super) fn locked(cx: &App) -> Div {
              Enter your master password to unlock.",
         ))
         .child(
-            Button::new("unlock-vault")
+            widgets::button("unlock-vault")
                 .primary()
-                .small()
                 .icon(icon(IconName::LockOpen))
                 .label("Unlock Vault")
                 .on_click(|_, window, cx| security::open_vault(window, cx)),

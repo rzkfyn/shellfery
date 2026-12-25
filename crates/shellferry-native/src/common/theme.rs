@@ -3,6 +3,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use gpui_kit::component::ThemeColor;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
 
@@ -382,7 +383,101 @@ pub fn apply(cx: &mut App) {
         c.danger_hover = color(ui.danger).opacity(0.9);
         c.danger_active = color(ui.danger).opacity(0.8);
         c.danger_foreground = color(ui.app);
+        // `index.css` dims behind dialogs with 70% black.
+        c.overlay = black().opacity(0.7);
+        widget_tokens(c, ui);
+        theme.radius_lg = px(12.);
     });
+}
+
+/// The colours each widget reads for itself. `Theme::change` derives them from its stock palette,
+/// so setting `primary` and friends alone does not reach them.
+fn widget_tokens(c: &mut ThemeColor, ui: UiColors) {
+    let color = |hex: u32| -> Hsla { rgb(hex).into() };
+    let (surface, hover, line) = (color(ui.surface), color(ui.hover), color(ui.line));
+    let (text, muted, accent) = (color(ui.text), color(ui.text_muted), color(ui.accent));
+    let (primary, app, white) = (color(ui.primary), color(ui.app), color(0xffffff));
+
+    c.button = surface;
+    c.button_hover = hover;
+    c.button_active = hover;
+    c.button_foreground = text;
+    c.button_secondary = surface;
+    c.button_secondary_hover = hover;
+    c.button_secondary_active = hover;
+    c.button_secondary_foreground = text;
+    c.button_primary = primary;
+    c.button_primary_hover = primary.opacity(0.9);
+    c.button_primary_active = primary.opacity(0.8);
+    c.button_primary_foreground = white;
+    // `bg-rose-600`: white text reads on it in every preset.
+    let rose = color(0xe11d48);
+    c.button_danger = rose;
+    c.button_danger_hover = rose.opacity(0.9);
+    c.button_danger_active = rose.opacity(0.8);
+    c.button_danger_foreground = white;
+    c.success = color(ui.success);
+    c.success_hover = c.success.opacity(0.9);
+    c.success_active = c.success.opacity(0.8);
+    c.success_foreground = app;
+    c.warning = color(ui.warning);
+    c.warning_hover = c.warning.opacity(0.9);
+    c.warning_active = c.warning.opacity(0.8);
+    c.warning_foreground = app;
+    c.info = accent;
+    c.info_hover = accent.opacity(0.9);
+    c.info_active = accent.opacity(0.8);
+    c.info_foreground = app;
+    c.button_success = c.success;
+    c.button_success_hover = c.success_hover;
+    c.button_success_active = c.success_active;
+    c.button_success_foreground = app;
+    c.button_warning = c.warning;
+    c.button_warning_hover = c.warning_hover;
+    c.button_warning_active = c.warning_active;
+    c.button_warning_foreground = app;
+    c.button_info = c.info;
+    c.button_info_hover = c.info_hover;
+    c.button_info_active = c.info_active;
+    c.button_info_foreground = app;
+    c.link_hover = accent;
+    c.link_active = accent;
+
+    c.switch = line;
+    c.switch_thumb = white;
+    c.slider_bar = primary;
+    c.slider_thumb = accent;
+    c.progress_bar = primary;
+    c.scrollbar = transparent_black();
+    c.scrollbar_thumb = line;
+    c.scrollbar_thumb_hover = muted;
+    c.skeleton = surface;
+    c.drag_border = accent;
+    c.drop_target = accent.opacity(0.2);
+
+    c.list = color(ui.surface_subtle);
+    c.list_even = c.list;
+    c.list_head = surface;
+    c.list_hover = hover;
+    c.list_active = accent.opacity(0.15);
+    c.list_active_border = accent;
+    c.table = c.list;
+    c.table_even = c.list;
+    c.table_head = surface;
+    c.table_head_foreground = muted;
+    c.table_foot = surface;
+    c.table_foot_foreground = muted;
+    c.table_hover = hover;
+    c.table_active = c.list_active;
+    c.table_active_border = accent;
+    c.table_row_border = line;
+
+    c.tab_bar = app;
+    c.tab_bar_segmented = surface;
+    c.tab = transparent_black();
+    c.tab_foreground = muted;
+    c.tab_active = surface;
+    c.tab_active_foreground = text;
 }
 
 #[cfg(test)]

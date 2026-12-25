@@ -55,8 +55,7 @@ impl Render for Guide {
             .gap_1p5()
             .children(SHELLS.iter().enumerate().map(|(ix, (name, _, _))| {
                 let selected = self.shell == ix;
-                Button::new(*name)
-                    .small()
+                widgets::button(*name)
                     .flex_1()
                     .map(|b| if selected { b.primary() } else { b.ghost() })
                     .label(*name)
@@ -103,9 +102,8 @@ impl Render for Guide {
                             .flex()
                             .justify_between()
                             .child(
-                                Button::new("copy-snippet")
+                                widgets::button("copy-snippet")
                                     .primary()
-                                    .small()
                                     .icon(icon(if copied {
                                         IconName::Check
                                     } else {
@@ -131,7 +129,7 @@ impl Render for Guide {
                             .child(
                                 Button::new("osc7-specs")
                                     .link()
-                                    .small()
+                                    .xsmall()
                                     .icon(icon(IconName::ExternalLink))
                                     .label("OSC 7 Specs")
                                     .on_click(|_, _, cx| cx.open_url(SPECS_URL)),
