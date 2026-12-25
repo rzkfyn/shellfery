@@ -10,7 +10,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::component::Sizable as _;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -165,6 +165,8 @@ impl Render for SettingsDialog {
             .w(px(176.))
             .p_2()
             .bg(rgb(ui.app))
+            // The dialog does not clip its corners: follow it, inside its 1 px border.
+            .rounded_bl(cx.theme().radius_lg - px(1.))
             .border_r_1()
             .border_color(rgb(ui.line))
             .children(TABS.map(|(tab, label, glyph)| {

@@ -15,6 +15,7 @@ use shellferry_core::storage::{ConnectionBookmark, QuickCommand, SavedConnection
 
 use self::lists::{entry, Entry, List};
 use super::connect::config_of;
+use super::dialogs;
 use super::widgets::{self, icon};
 use crate::common::connections;
 use crate::common::state::{self, Session};
@@ -230,7 +231,17 @@ impl Form {
                     view.busy = false;
                     match result {
                         Ok(_) => view.close(window, cx),
-                        Err(error) => view.error = Some(error.into()),
+                        Err(error) if view.dialog.is_some() => view.error = Some(error.into()),
+                        // Save & Connect closed the form before saving.
+                        Err(error) => dialogs::confirm(
+                            "Profile Not Saved",
+                            error,
+                            "OK",
+                            false,
+                            |_, _| {},
+                            window,
+                            cx,
+                        ),
                     }
                     cx.notify();
                 })
@@ -285,9 +296,14 @@ impl Form {
         state::connect(session, window, cx, move |view, outcome, window, cx| {
             let _keep = &keep;
             match outcome {
-                // Only a profile that connects is saved.
-                Ok(()) if save => view.store(profile, window, cx),
-                Ok(()) => view.close(window, cx),
+                Ok(()) => {
+                    // Now, not after the save: see `close_for_session`.
+                    widgets::close_for_session(view.dialog.take(), window, cx);
+                    // Only a profile that connects is saved.
+                    if save {
+                        view.store(profile, window, cx);
+                    }
+                }
                 Err(error) => {
                     view.busy = false;
                     view.error = Some(error.into());

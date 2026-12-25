@@ -84,9 +84,11 @@ impl Dashboard {
         state::connect(session, window, cx, move |view, outcome, window, cx| {
             view.connecting = None;
             cx.notify();
-            // A wrong or missing secret: ask for it.
-            if let Err(error) = outcome {
-                connect::open(conn, Some(error), window, cx);
+            match outcome {
+                // The focus may be on the header: see `close_for_session`.
+                Ok(()) => widgets::close_for_session(None, window, cx),
+                // A wrong or missing secret: ask for it.
+                Err(error) => connect::open(conn, Some(error), window, cx),
             }
         });
     }

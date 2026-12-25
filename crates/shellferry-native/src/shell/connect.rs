@@ -66,9 +66,7 @@ impl ConnectDialog {
             match outcome {
                 Ok(()) => {
                     view.remember(secret, cx);
-                    if let Some(id) = view.dialog.take() {
-                        window.close_dialog_by_id(id, cx);
-                    }
+                    widgets::close_for_session(view.dialog.take(), window, cx);
                 }
                 Err(error) => view.error = Some(error.into()),
             }
