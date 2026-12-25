@@ -100,13 +100,16 @@ impl AppState {
         self.sessions.iter().find(|s| s.id() == id)
     }
 
-    /// Adds or replaces by id and makes it active. A new session starts in `default_view`.
-    pub fn upsert(&mut self, session: Session, default_view: ViewMode) {
-        self.active = Some(session.id().to_string());
+    /// Adds or replaces by id. A new session is shown in `default_view`, unless the user has left
+    /// `opened_from`, the tab it was started from: what they type elsewhere must not end up in it.
+    pub fn upsert(&mut self, session: Session, default_view: ViewMode, opened_from: Option<&str>) {
         match self.sessions.iter_mut().find(|s| s.id() == session.id()) {
             Some(existing) => *existing = session,
             None => {
-                self.view = default_view;
+                if self.active.as_deref() == opened_from {
+                    self.view = default_view;
+                    self.active = Some(session.id().to_string());
+                }
                 self.sessions.push(session);
             }
         }
@@ -285,6 +288,7 @@ fn start(
         return cx.defer(|cx| done(Err("Already connecting".into()), cx));
     }
     let was_listed = listed(&id, cx).is_some();
+    let opened_from = read(cx).active.clone();
     update(cx, |state| {
         let retry = state.retries.entry(id.clone()).or_default();
         retry.connecting = true;
@@ -302,7 +306,7 @@ fn start(
     cx.spawn(async move |cx| {
         let Some(result) = result.await else { return };
         cx.update(|cx| {
-            let outcome = finish(session, was_listed, result, cx);
+            let outcome = finish(session, was_listed, opened_from, result, cx);
             done(outcome, cx);
         });
     })
@@ -312,6 +316,7 @@ fn start(
 fn finish(
     mut session: Session,
     was_listed: bool,
+    opened_from: Option<String>,
     result: Result<String, String>,
     cx: &mut App,
 ) -> Result<(), String> {
@@ -338,7 +343,7 @@ fn finish(
                         existing.config = session.config;
                         existing.status = Status::Connected;
                     }
-                    None => state.upsert(session, default_view),
+                    None => state.upsert(session, default_view, opened_from.as_deref()),
                 }
             });
             connections::sync_sessions(cx);
@@ -423,14 +428,19 @@ mod tests {
             security_badge: 0,
             retries: Default::default(),
         };
-        state.upsert(session("a"), ViewMode::Split);
-        state.upsert(session("b"), ViewMode::Sftp);
+        state.upsert(session("a"), ViewMode::Split, None);
+        state.upsert(session("b"), ViewMode::Sftp, Some("a"));
         assert_eq!((state.view, state.sessions.len()), (ViewMode::Sftp, 2));
         // Reconnecting keeps the tab and the view.
-        state.upsert(session("a"), ViewMode::Terminal);
+        state.upsert(session("a"), ViewMode::Terminal, None);
         assert_eq!((state.view, state.sessions.len()), (ViewMode::Sftp, 2));
         state.remove("a");
         assert_eq!(state.active.as_deref(), Some("b"));
+        // Started from the dashboard, but the user is in another tab by now.
+        state.upsert(session("c"), ViewMode::Terminal, None);
+        assert_eq!(state.active.as_deref(), Some("b"));
+        assert_eq!((state.view, state.sessions.len()), (ViewMode::Sftp, 2));
+        state.remove("c");
         state.remove("b");
         assert_eq!(state.active, None);
     }

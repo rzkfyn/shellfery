@@ -85,8 +85,15 @@ impl Dashboard {
             view.connecting = None;
             cx.notify();
             match outcome {
-                // The focus may be on the header: see `close_for_session`.
-                Ok(()) => widgets::close_for_session(None, window, cx),
+                Ok(()) => {
+                    // The focus may be on the header: see `close_for_session`. If the user went on
+                    // to another tab, the new one opened behind it and the focus stays there.
+                    let state = state::read(cx);
+                    let newest = state.sessions.last().map(|s| s.id());
+                    if state.active.as_deref() == newest {
+                        widgets::close_for_session(None, window, cx);
+                    }
+                }
                 // A wrong or missing secret: ask for it.
                 Err(error) => connect::open(conn, Some(error), window, cx),
             }
