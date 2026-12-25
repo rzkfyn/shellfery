@@ -66,6 +66,7 @@ pub fn prompt(
     let (confirm, danger) = (prompt.confirm, prompt.danger);
     let first = Rc::new(Cell::new(true));
     window.open_dialog(cx, move |dialog, window, cx| {
+        let ui = theme::current(cx).ui;
         if first.replace(false) {
             if let Some(input) = input.clone() {
                 window.defer(cx, move |window, cx| {
@@ -103,7 +104,7 @@ pub fn prompt(
             .w(px(384.))
             .on_ok(move |_, window, cx| accept(window, cx))
             .when_some(message.clone(), |d, message| {
-                d.child(div().text_color(rgb(theme::TEXT_DIM)).child(message))
+                d.child(div().text_color(rgb(ui.text_dim)).child(message))
             })
             .when_some(input.as_ref(), |d, input| {
                 d.child(Input::new(input).aria_label(title.clone()))
@@ -127,10 +128,11 @@ struct Permissions {
 
 impl Render for Permissions {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = theme::current(cx).ui;
         let cell = || div().flex().justify_center().w(px(72.));
         let header = div()
             .flex()
-            .text_color(rgb(theme::TEXT_MUTED))
+            .text_color(rgb(ui.text_muted))
             .child(div().flex_1().child("Class"))
             .child(cell().child("Read (4)"))
             .child(cell().child("Write (2)"))
@@ -162,7 +164,7 @@ impl Render for Permissions {
                 div().flex().justify_between().child("Octal Mode:").child(
                     div()
                         .font_family("monospace")
-                        .text_color(rgb(theme::ACCENT))
+                        .text_color(rgb(ui.accent))
                         .child(format!("0{:03o}", self.mode)),
                 ),
             )
@@ -224,12 +226,13 @@ struct ConflictForm {
 
 impl Render for ConflictForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = theme::current(cx).ui;
         let c = &self.conflict;
         let card = |title: String, stat: &FileStatInfo| {
             div()
                 .flex_1()
                 .min_w_0()
-                .child(div().text_color(rgb(theme::TEXT_MUTED)).child(title))
+                .child(div().text_color(rgb(ui.text_muted)).child(title))
                 .child(div().truncate().child(c.name.clone()))
                 .child(format!("Size: {}", format::bytes(stat.size)))
                 .child(format!("Modified: {}", format::date_long(stat.modified)))
@@ -271,7 +274,7 @@ impl Render for ConflictForm {
                                         cx.notify();
                                     })),
                             )
-                            .child(div().pl_6().text_color(rgb(theme::TEXT_MUTED)).child(help))
+                            .child(div().pl_6().text_color(rgb(ui.text_muted)).child(help))
                     }),
             )
             .child(

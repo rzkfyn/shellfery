@@ -26,6 +26,7 @@ impl FilesPane {
         width: Pixels,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let ui = theme::current(cx).ui;
         let pane = self.pane(side);
         let count = pane.visible.len();
         let body = if pane.loading && pane.entries.is_empty() {
@@ -47,9 +48,9 @@ impl FilesPane {
                         .p_2()
                         .rounded_md()
                         .border_1()
-                        .border_color(rgb(0x9f1239))
-                        .bg(rgb(0x2a0f17))
-                        .child(error_box(error))
+                        .border_color(rgb(ui.danger))
+                        .bg(rgba((ui.danger << 8) | 0x1f))
+                        .child(error_box(error, cx))
                         .child(
                             div().flex().mt_2().child(
                                 Button::new("retry")
@@ -64,9 +65,9 @@ impl FilesPane {
                 )
                 .into_any_element()
         } else if pane.entries.is_empty() {
-            message("Empty folder").into_any_element()
+            message("Empty folder", cx).into_any_element()
         } else if count == 0 {
-            message("No files match the filter").into_any_element()
+            message("No files match the filter", cx).into_any_element()
         } else {
             uniform_list(
                 "rows",
@@ -90,7 +91,7 @@ impl FilesPane {
             .min_h_0()
             .border_1()
             .border_color(transparent_black())
-            .focus_visible(|s| s.border_color(rgb(theme::ACCENT)))
+            .focus_visible(move |s| s.border_color(rgb(ui.accent)))
             .on_key_down(
                 cx.listener(move |this, event, window, cx| this.grid_key(side, event, window, cx)),
             )
@@ -136,12 +137,13 @@ impl FilesPane {
             .then(|| pane.selection.cursor_index(&pane.order()))
             .flatten();
         let (size, modified) = columns(width, cx);
-        let hover = theme::current(cx).ui.hover;
+        let ui = theme::current(cx).ui;
+        let hover = ui.hover;
         range
             .filter_map(|ix| {
                 let entry = pane.entries.get(*visible.get(ix)?)?.clone();
                 let is_selected = selected.contains(entry.path.as_str());
-                let (icon, color) = format::icon(&entry);
+                let (icon, color) = format::icon(&entry, &ui);
                 let (base, ext) = paths::split_name(&entry.name);
                 let (base, ext) = (base.to_string(), ext.to_string());
                 let drag = DragFiles::new(side, entry.path.clone());
@@ -155,18 +157,18 @@ impl FilesPane {
                     .border_l_2()
                     .border_color(transparent_black())
                     .cursor_pointer()
-                    .text_color(rgb(theme::TEXT_DIM))
+                    .text_color(rgb(ui.text_dim))
                     .map(|d| {
                         if is_selected {
-                            d.bg(rgba(0x4f46e540))
-                                .border_color(rgb(theme::ACCENT))
-                                .text_color(rgb(0xffffff))
+                            d.bg(rgba((ui.primary << 8) | 0x40))
+                                .border_color(rgb(ui.accent))
+                                .text_color(rgb(ui.text))
                         } else {
-                            d.hover(|s| s.bg(rgb(hover)).text_color(rgb(0xffffff)))
+                            d.hover(|s| s.bg(rgb(hover)).text_color(rgb(ui.text)))
                         }
                     })
                     .when(cursor == Some(ix), |d| {
-                        d.border_1().border_color(rgb(0xa5b4fc))
+                        d.border_1().border_color(rgb(ui.accent))
                     })
                     .on_click(cx.listener({
                         let entry = entry.clone();
@@ -235,10 +237,14 @@ impl FilesPane {
                         } else {
                             format::bytes(entry.size)
                         };
-                        d.child(cell(width + px(8.), text))
+                        d.child(cell(width + px(8.), text, ui.text_muted))
                     })
                     .when_some(modified, |d, width| {
-                        d.child(cell(width + px(8.), format::date(entry.modified)))
+                        d.child(cell(
+                            width + px(8.),
+                            format::date(entry.modified),
+                            ui.text_muted,
+                        ))
                     });
                 Some(
                     self.draggable(row, side, drag, &entry, cx)
@@ -249,7 +255,7 @@ impl FilesPane {
     }
 }
 
-fn cell(width: Pixels, text: String) -> Div {
+fn cell(width: Pixels, text: String, color: u32) -> Div {
     div()
         .flex()
         .flex_shrink_0()
@@ -258,6 +264,6 @@ fn cell(width: Pixels, text: String) -> Div {
         .px_1()
         .overflow_hidden()
         .whitespace_nowrap()
-        .text_color(rgb(theme::TEXT_MUTED))
+        .text_color(rgb(color))
         .child(text)
 }

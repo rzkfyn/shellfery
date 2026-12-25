@@ -3,29 +3,13 @@
 //! GPUI can do this only on macOS and Wayland. Windows and macOS share the `drag`
 //! crate here; Wayland uses GPUI (see `dnd.rs`); X11 has neither, so it is off.
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-
 use gpui_kit::*;
 
 use super::dnd::DragFiles;
-use super::{FilesPane, Side};
+use super::FilesPane;
 
-/// What was handed to the OS, so a drop back onto the window is a pane-to-pane one.
-pub(super) struct Outbound {
-    pub side: Side,
-    /// The paths in the pane they were dragged from.
-    pub sources: Vec<String>,
-    files: Vec<PathBuf>,
-    ended: Arc<AtomicBool>,
-}
-
-impl Outbound {
-    pub fn is_ours(&self, dropped: &[PathBuf]) -> bool {
-        !self.ended.load(Ordering::Relaxed) && self.files == dropped
-    }
-}
+#[cfg(any(windows, target_os = "macos"))]
+pub(in crate::files) use native::Outbound;
 
 #[cfg(not(any(windows, target_os = "macos")))]
 impl FilesPane {
@@ -40,14 +24,18 @@ impl FilesPane {
 
 #[cfg(any(windows, target_os = "macos"))]
 mod native {
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
     use raw_window_handle::{
         HandleError, HasWindowHandle, RawWindowHandle, WindowHandle as RawHandle,
     };
 
     use super::*;
     use crate::common::{jobs, state};
-    use crate::files::cache;
     use crate::files::paths::CacheKind;
+    use crate::files::{cache, Side};
 
     const ICON: &[u8] = include_bytes!("../../../../src-tauri/icons/drag-icon.png");
 
@@ -58,6 +46,21 @@ mod native {
             // SAFETY: taken from the window just before; the app has only this window
             // and it cannot close while the drag loop holds the mouse.
             Ok(unsafe { RawHandle::borrow_raw(self.0) })
+        }
+    }
+
+    /// What was handed to the OS, so a drop back onto the window is a pane-to-pane one.
+    pub(in crate::files) struct Outbound {
+        pub side: Side,
+        /// The paths in the pane they were dragged from.
+        pub sources: Vec<String>,
+        files: Vec<PathBuf>,
+        ended: Arc<AtomicBool>,
+    }
+
+    impl Outbound {
+        pub fn is_ours(&self, dropped: &[PathBuf]) -> bool {
+            !self.ended.load(Ordering::Relaxed) && self.files == dropped
         }
     }
 

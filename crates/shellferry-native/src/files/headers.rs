@@ -62,7 +62,7 @@ impl FilesPane {
                 .gap_1()
                 .h_full()
                 .cursor_pointer()
-                .hover(|s| s.text_color(rgb(theme::TEXT)))
+                .hover(|s| s.text_color(rgb(ui.text)))
                 .child(label)
                 .when_some(arrow, |d, icon| d.child(Icon::new(icon).size_3()))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -105,7 +105,7 @@ impl FilesPane {
             .border_color(transparent_black())
             .bg(rgb(ui.surface_subtle))
             .font_family("monospace")
-            .text_color(rgb(theme::TEXT_MUTED))
+            .text_color(rgb(ui.text_muted))
             .on_drag_move(
                 cx.listener(move |this, event: &DragMoveEvent<ColumnDrag>, _, cx| {
                     let &ColumnDrag(dragged, key) = event.drag(cx);

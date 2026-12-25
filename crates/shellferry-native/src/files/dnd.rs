@@ -28,14 +28,15 @@ impl DragFiles {
 
 impl Render for DragFiles {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = theme::current(cx).ui;
         div()
             .px_2()
             .py_1()
             .rounded_md()
             .border_1()
-            .border_color(rgb(theme::ACCENT))
-            .bg(rgb(theme::current(cx).ui.surface))
-            .text_color(rgb(theme::TEXT))
+            .border_color(rgb(ui.accent))
+            .bg(rgb(ui.surface))
+            .text_color(rgb(ui.text))
             .text_size(px(12.))
             .child(self.label.clone())
     }
@@ -56,6 +57,7 @@ impl FilesPane {
         entry: &FileEntry,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let ui = theme::current(cx).ui;
         let view = cx.entity();
         let folder = entry.is_dir.then(|| entry.path.clone());
         let row = row
@@ -69,6 +71,7 @@ impl FilesPane {
                 let mut drag = drag.clone();
                 drag.label = select::summarize(&names).into();
                 let label = cx.new(|_| drag);
+                #[cfg(any(windows, target_os = "macos"))]
                 view.update(cx, |this, _| this.drag_label = Some(label.downgrade()));
                 label
             })
@@ -78,10 +81,12 @@ impl FilesPane {
                     if drag.side == side {
                         style
                     } else {
-                        style.bg(rgba(0x6366f140))
+                        style.bg(rgba((ui.accent << 8) | 0x40))
                     }
                 })
-                .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(rgba(0x6366f140)))
+                .drag_over::<ExternalPaths>(move |style, _, _, _| {
+                    style.bg(rgba((ui.accent << 8) | 0x40))
+                })
                 .on_drop(cx.listener(move |this, drag: &DragFiles, window, cx| {
                     this.drop_files(side, Some(folder.clone()), drag, window, cx)
                 }))
@@ -149,6 +154,7 @@ impl FilesPane {
         cx: &mut Context<Self>,
     ) {
         // Our own drag, come back over the window.
+        #[cfg(any(windows, target_os = "macos"))]
         if let Some(out) = self.outbound.take().filter(|o| o.is_ours(files.paths())) {
             if out.side != side {
                 self.transfer(side == Side::Remote, out.sources, folder, window, cx);
