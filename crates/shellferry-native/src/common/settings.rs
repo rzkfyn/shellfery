@@ -68,6 +68,17 @@ pub struct Settings {
     pub import_offered: bool,
     pub privacy_acknowledged: bool,
     pub vault_banner_dismissed: bool,
+    // The SFTP view: the React app keeps these in localStorage.
+    /// Width of the local column, 20 to 80.
+    pub sftp_split_percent: f32,
+    /// Height of each directory tree, 15 to 80.
+    pub sftp_local_tree_percent: f32,
+    pub sftp_remote_tree_percent: f32,
+    pub sftp_show_trees: bool,
+    pub sftp_size_width: f32,
+    pub sftp_modified_width: f32,
+    pub sftp_show_size: bool,
+    pub sftp_show_modified: bool,
 }
 
 impl Default for Settings {
@@ -96,6 +107,14 @@ impl Default for Settings {
             import_offered: false,
             privacy_acknowledged: false,
             vault_banner_dismissed: false,
+            sftp_split_percent: 50.,
+            sftp_local_tree_percent: 35.,
+            sftp_remote_tree_percent: 35.,
+            sftp_show_trees: true,
+            sftp_size_width: 64.,
+            sftp_modified_width: 96.,
+            sftp_show_size: true,
+            sftp_show_modified: true,
         }
     }
 }
