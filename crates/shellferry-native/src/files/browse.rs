@@ -51,7 +51,10 @@ impl FilesPane {
                 }
                 if side == Side::Remote && this.followed == Some(request) {
                     // The shell is already there, under this name or the link it used.
-                    this.synced_path = this.pane(side).path.clone();
+                    if let Some(session) = this.session.clone() {
+                        let path = this.pane(side).path.clone();
+                        this.synced_path.insert(session, path);
+                    }
                 }
                 let pane = this.pane(side);
                 if pane.error.is_none() && pane.path != before {

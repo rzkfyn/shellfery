@@ -117,8 +117,8 @@ pub struct FilesPane {
     remote_paths: HashMap<String, String>,
     /// The remote pane must be listed again (new host, or the connection was away).
     stale: bool,
-    /// Last folder sent to a terminal.
-    synced_path: String,
+    /// The folder each session's shell was last sent to, or came from.
+    synced_path: HashMap<String, String>,
     guard: sync::SyncGuard,
     /// The shell folder of each session already looked at.
     seen_cwd: HashMap<String, String>,
@@ -188,7 +188,7 @@ impl FilesPane {
             session: None,
             remote_paths: HashMap::new(),
             stale: true,
-            synced_path: String::new(),
+            synced_path: HashMap::new(),
             guard: Default::default(),
             seen_cwd: HashMap::new(),
             followed: None,

@@ -44,10 +44,13 @@ impl FilesPane {
             return;
         };
         let listed = self.remote_paths.get(&session) == Some(&path);
-        if !settings::get(cx).sftp_sync_to_terminal || !listed || self.synced_path == path {
+        if !settings::get(cx).sftp_sync_to_terminal
+            || !listed
+            || self.synced_path.get(&session) == Some(&path)
+        {
             return;
         }
-        self.synced_path = path.clone();
+        self.synced_path.insert(session.clone(), path.clone());
         if !self.guard.should_sync(&session, &path, Instant::now()) {
             return;
         }
