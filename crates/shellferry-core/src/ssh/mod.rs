@@ -20,6 +20,8 @@ pub const SSH_TIMEOUT_MS: u32 = 30_000;
 pub struct ConnectOptions {
     pub known_hosts: Option<PathBuf>,
     pub timeout_ms: u32,
+    /// Shorter output poll for the moments after input or output; `None` always polls every 15 ms.
+    pub active_poll: Option<std::time::Duration>,
 }
 
 impl Default for ConnectOptions {
@@ -27,6 +29,7 @@ impl Default for ConnectOptions {
         Self {
             known_hosts: dirs::home_dir().map(|h| h.join(".ssh").join("known_hosts")),
             timeout_ms: SSH_TIMEOUT_MS,
+            active_poll: None,
         }
     }
 }
