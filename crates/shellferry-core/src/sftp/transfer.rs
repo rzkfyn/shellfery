@@ -15,8 +15,10 @@ use crate::session::{ActiveSession, SessionManager};
 
 pub(super) fn extract_filename(path: &str) -> String {
     let cleaned = path.trim_start_matches(r"\\?\");
+    // An absolute POSIX path: "\" is part of a name there.
+    let posix = cleaned.starts_with('/');
     cleaned
-        .split(|c| c == '/' || c == '\\')
+        .split(|c| c == '/' || (c == '\\' && !posix))
         .filter(|s| !s.is_empty())
         .last()
         .unwrap_or(cleaned)

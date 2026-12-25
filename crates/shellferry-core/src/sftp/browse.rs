@@ -4,13 +4,14 @@ use std::path::Path;
 
 use ssh2::ErrorCode;
 
+use super::names::{self, remote_path as posix};
 use crate::models::{FileEntry, FileStatInfo, PaginatedEntries};
 use crate::session::SessionManager;
 
 /// Normalizes a remote path into a clean POSIX path, resolving '.' and relative paths via SFTP realpath.
 /// Fails only when the connection does, so that callers do not wait for a second timeout.
 pub fn normalize_remote_path(sftp: &ssh2::Sftp, remote_path: &str) -> Result<String, String> {
-    let clean = remote_path.replace('\\', "/");
+    let clean = posix(remote_path)?;
     let target = if clean.is_empty() || clean == "." {
         Path::new(".")
     } else {
@@ -18,7 +19,7 @@ pub fn normalize_remote_path(sftp: &ssh2::Sftp, remote_path: &str) -> Result<Str
     };
 
     let resolved = match sftp.realpath(target) {
-        Ok(p) => p.to_string_lossy().replace('\\', "/"),
+        Ok(p) => posix(&p.to_string_lossy())?,
         Err(e) if matches!(e.code(), ErrorCode::Session(_)) => {
             return Err(format!("Failed to resolve remote path '{}': {}", clean, e))
         }
@@ -58,24 +59,16 @@ pub fn list_sftp_dir(
     let sftp = sftp_arc.lock();
 
     let resolved_dir = normalize_remote_path(&sftp, remote_path)?;
-    let path_to_read = Path::new(&resolved_dir);
-
-    let dir_entries = sftp
-        .readdir(path_to_read)
+    let dir_entries = names::read_dir(&sftp, &resolved_dir)
         .map_err(|e| format!("Failed to read remote directory '{}': {}", resolved_dir, e))?;
 
     let mut entries: Vec<FileEntry> = Vec::new();
 
-    for (path_buf, stat) in dir_entries {
-        let name = path_buf
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| path_buf.to_string_lossy().to_string());
-
-        // Skip current and parent relative directories
-        if name == "." || name == ".." {
+    for (name, stat) in dir_entries {
+        // A name with "/" in it would address a file somewhere else.
+        let Ok(entry_path) = names::child(&resolved_dir, &name) else {
             continue;
-        }
+        };
 
         let is_dir = stat.is_dir();
         // FileStat in ssh2 doesn't have is_symlink(), permissions type check can be used:
@@ -83,13 +76,6 @@ pub fn list_sftp_dir(
         let size = stat.size.unwrap_or(0);
         let modified = stat.mtime;
         let permissions = stat.perm;
-
-        // Build clean POSIX path for each entry
-        let entry_path = if resolved_dir == "/" {
-            format!("/{}", name)
-        } else {
-            format!("{}/{}", resolved_dir.trim_end_matches('/'), name)
-        };
 
         entries.push(FileEntry {
             name,
@@ -144,7 +130,7 @@ pub fn stat_sftp_path(
         .ok_or_else(|| "SFTP subsystem is not available".to_string())?;
     let sftp = sftp_arc.lock();
 
-    let clean = path.replace('\\', "/");
+    let clean = posix(path)?;
     let p = Path::new(&clean);
     match sftp.stat(p) {
         Ok(stat) => Ok(FileStatInfo {
