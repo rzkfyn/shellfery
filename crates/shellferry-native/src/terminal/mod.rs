@@ -5,8 +5,9 @@ use gpui_kit::*;
 use crate::common::events::{self, AppEvent, Output};
 use crate::common::{state, theme};
 
-/// Called before each connect. Return the parser for this session's output; it runs on the SSH
-/// reader thread.
+/// Called before each connect, reconnects included, so keep one terminal per id. Return the
+/// parser for this session's output; it runs on the SSH reader thread. Drop a terminal when its id
+/// leaves `AppState::sessions`.
 pub fn open_output(_session_id: &str, _cx: &mut App) -> Output {
     // Placeholder: the real handler feeds an alacritty_terminal::Term shared with the view.
     Box::new(|_data| {})

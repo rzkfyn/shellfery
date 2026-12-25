@@ -144,7 +144,8 @@ pub fn core(cx: &App) -> Core {
 }
 
 /// Connects (or reconnects, when the id is already listed) in the background. On success the
-/// session is listed and active. `done` gets the outcome, so a form can show the error.
+/// session is listed and active, even if the calling view is gone by then. `done` gets the
+/// outcome, so a form can show the error. A tab closed while reconnecting stays closed.
 pub fn connect<V: 'static>(
     mut session: Session,
     window: &mut Window,
@@ -162,30 +163,48 @@ pub fn connect<V: 'static>(
     }
     events::register_output(&id, terminal::open_output(&id, cx), cx);
     let (sink, core, config) = (events::sink(cx), core(cx), session.config.clone());
-    jobs::run(
-        window,
-        cx,
-        move || ssh::connect_ssh(sink, &core.sessions, config),
-        move |view, result, window, cx| {
-            let result = match result {
-                Ok(_) => {
-                    session.status = Status::Connected;
-                    let default_view = settings::get(cx).default_view_mode;
-                    update(cx, |state| state.upsert(session, default_view));
-                    Ok(())
-                }
-                Err(error) => {
-                    if listed {
-                        set_status(&id, Status::Disconnected, cx);
-                    } else {
-                        events::unregister_output(&id, cx);
-                    }
-                    Err(error)
-                }
-            };
-            done(view, result, window, cx);
-        },
-    );
+    let result = jobs::blocking(move || ssh::connect_ssh(sink, &core.sessions, config));
+    // Spawned on the window, not the view: the state must change even if a dialog was closed.
+    let view = cx.weak_entity();
+    window
+        .spawn(cx, async move |cx| {
+            let Some(result) = result.await else { return };
+            let _ = cx.update(|window, cx| {
+                let outcome = finish(session, listed, result, cx);
+                let _ = view.update(cx, |view, cx| done(view, outcome, window, cx));
+            });
+        })
+        .detach();
+}
+
+fn finish(
+    mut session: Session,
+    listed: bool,
+    result: Result<String, String>,
+    cx: &mut App,
+) -> Result<(), String> {
+    let id = session.id().to_string();
+    let closed_meanwhile = listed && !read(cx).sessions.iter().any(|s| s.id() == id);
+    match result {
+        Ok(_) if closed_meanwhile => {
+            disconnect(&id, cx);
+            Ok(())
+        }
+        Ok(_) => {
+            session.status = Status::Connected;
+            let default_view = settings::get(cx).default_view_mode;
+            update(cx, |state| state.upsert(session, default_view));
+            Ok(())
+        }
+        Err(error) => {
+            if listed {
+                set_status(&id, Status::Disconnected, cx);
+            } else {
+                events::unregister_output(&id, cx);
+            }
+            Err(error)
+        }
+    }
 }
 
 /// Closes the session and its tab. The core only queues the goodbye, so this does not block.
