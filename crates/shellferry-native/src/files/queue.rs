@@ -192,7 +192,7 @@ impl Queue {
         self.items.iter().filter(|i| !finished(&i.status)).count()
     }
 
-    /// "n of m files" (plus bytes when every size is known) for the batches still running.
+    /// "n of m files" completed (plus cancelled, failed, and bytes when every size is known) for the batches still running.
     pub fn summary(&self) -> String {
         let open: HashSet<u64> = self
             .items
@@ -205,8 +205,18 @@ impl Queue {
                 .iter()
                 .filter(|i| open.is_empty() || open.contains(&i.batch))
         };
-        let done = scope().filter(|i| finished(&i.status)).count();
+        let count = |status| scope().filter(|i| i.status == status).count();
+        let done = count(TransferStatus::Completed);
         let mut text = format!("{done} of {} files", scope().count());
+        for (status, word) in [
+            (TransferStatus::Cancelled, "cancelled"),
+            (TransferStatus::Failed, "failed"),
+        ] {
+            let n = count(status);
+            if n > 0 {
+                text += &format!(" · {n} {word}");
+            }
+        }
         if scope().all(|i| !i.is_dir && i.total > 0) {
             text += &format!(
                 " · {} of {}",
@@ -280,5 +290,15 @@ mod tests {
         assert_eq!(done.len(), 2);
         assert_eq!(done[0].failed, ["b (Transfer failed)"]);
         assert!(queue.take_done().is_empty());
+    }
+
+    #[test]
+    fn a_cancelled_file_is_not_counted_as_done() {
+        let mut queue = Queue::default();
+        queue.add(batch(1), [item("a", 1)]);
+        queue.start_next();
+        queue.cancel("a");
+        queue.progress(report("a", TransferStatus::Cancelled));
+        assert!(queue.summary().starts_with("0 of 1 files · 1 cancelled"));
     }
 }

@@ -1,12 +1,35 @@
 //! Path handling for both panes, and where remote files are cached.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+
+use shellferry_core::sftp::check_local_name;
+
+/// What separates the parts of `path`. An absolute POSIX path (every remote one) has only "/":
+/// a "\" in it is part of a name.
+fn separators(path: &str) -> &'static [char] {
+    if path.starts_with('/') {
+        &['/']
+    } else {
+        &['/', '\\']
+    }
+}
+
+/// `path` with "/" as its only separator.
+pub fn slashed(path: &str) -> Cow<'_, str> {
+    if path.starts_with('/') {
+        path.into()
+    } else {
+        path.replace('\\', "/").into()
+    }
+}
 
 /// Last component of a Windows or POSIX path.
 pub fn basename(path: &str) -> &str {
-    path.trim_start_matches(r"\\?\")
-        .trim_end_matches(['/', '\\'])
-        .rsplit(['/', '\\'])
+    let path = path.trim_start_matches(r"\\?\");
+    let separators = separators(path);
+    path.trim_end_matches(separators)
+        .rsplit(separators)
         .next()
         .unwrap_or_default()
 }
@@ -22,18 +45,21 @@ pub fn join_local(base: &str, name: &str) -> String {
     } else {
         '/'
     };
+    let trimmed: &[char] = if separator == '/' {
+        &['/']
+    } else {
+        &['/', '\\']
+    };
     format!(
         "{}{separator}{}",
-        base.trim_end_matches(['/', '\\']),
-        name.trim_matches(['/', '\\'])
+        base.trim_end_matches(trimmed),
+        name.trim_matches(trimmed)
     )
 }
 
 pub fn join_remote(base: &str, name: &str) -> String {
-    let base = base.replace('\\', "/");
-    let name = name.replace('\\', "/");
     let name = name.trim_matches('/');
-    match base.as_str() {
+    match base {
         "" | "." => name.to_string(),
         _ => format!("{}/{name}", base.trim_end_matches('/')),
     }
@@ -41,7 +67,7 @@ pub fn join_remote(base: &str, name: &str) -> String {
 
 /// The folder above, or `None` at a root.
 pub fn parent(path: &str) -> Option<String> {
-    let norm = path.replace('\\', "/");
+    let norm = slashed(path);
     let norm = match norm.trim_end_matches('/') {
         "" => return None,
         trimmed => trimmed,
@@ -91,7 +117,7 @@ pub fn split_name(name: &str) -> (&str, &str) {
 
 /// `file.txt` → `file (1).txt` → `file (2).txt`.
 pub fn indexed(path: &str) -> String {
-    let at = path.rfind(['/', '\\']).map_or(0, |i| i + 1);
+    let at = path.rfind(separators(path)).map_or(0, |i| i + 1);
     let (dir, name) = path.split_at(at);
     let lower = name.to_ascii_lowercase();
     let dot = [".tar.gz", ".tar.bz2", ".tar.xz"]
@@ -129,40 +155,6 @@ fn hash(text: &str) -> String {
     format!("{hash:016x}")
 }
 
-/// The remote file name, changed only where the local OS cannot store it.
-fn local_name(name: &str, windows: bool) -> String {
-    if matches!(name, "" | "." | "..") {
-        return "file".into();
-    }
-    if !windows {
-        return name.into();
-    }
-    let mut safe: String = name
-        .chars()
-        .map(|c| match c {
-            '<' | '>' | ':' | '"' | '|' | '?' | '*' => '_',
-            c if c < ' ' => '_',
-            c => c,
-        })
-        .collect();
-    let kept = safe.trim_end_matches(['.', ' ']).len();
-    let tail = "_".repeat(safe.len() - kept);
-    safe.replace_range(kept.., &tail);
-    let stem = safe
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let reserved = matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
-        || (stem.len() == 4
-            && (stem.starts_with("com") || stem.starts_with("lpt"))
-            && matches!(stem.as_bytes()[3], b'1'..=b'9'));
-    if reserved {
-        safe.insert(0, '_');
-    }
-    safe
-}
-
 /// `<root>/<kind>/<hash of session and remote path>/<name>`.
 pub fn cache_file(
     root: &Path,
@@ -170,16 +162,8 @@ pub fn cache_file(
     remote: &str,
     kind: CacheKind,
 ) -> Result<PathBuf, String> {
-    // The backend reads "\" as "/", which would open (and later overwrite) another remote file.
-    if remote.contains('\\') {
-        return Err(format!(
-            "\"{remote}\" contains a backslash, which is not supported for local copies"
-        ));
-    }
-    let name = remote
-        .rsplit('/')
-        .find(|p| !p.is_empty())
-        .unwrap_or_default();
+    let name = basename(remote);
+    check_local_name(name, cfg!(windows))?;
     let kind = match kind {
         CacheKind::Edit => "edit",
         CacheKind::Export => "export",
@@ -187,7 +171,7 @@ pub fn cache_file(
     Ok(root
         .join(kind)
         .join(hash(&format!("{session}\0{remote}")))
-        .join(local_name(name, cfg!(windows))))
+        .join(name))
 }
 
 /// The line that moves the terminal to `path`. `None` for a name with a control character: the
@@ -241,10 +225,18 @@ mod tests {
             file("a", "/x/f", CacheKind::Edit),
             file("a", "/x/f", CacheKind::Export)
         );
-        assert!(cache_file(root, "a", r"/x\f", CacheKind::Edit).is_err());
-        assert_eq!(local_name("con.txt", true), "_con.txt");
-        assert_eq!(local_name("a:b. ", true), "a_b__");
-        assert_eq!(local_name("a:b", false), "a:b");
+        // Never cached under another name.
+        for bad in ["/x/a:b", r"/x/a\b", "/x/con"] {
+            let cached = cache_file(root, "a", bad, CacheKind::Edit);
+            assert_eq!(cached.is_err(), cfg!(windows), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_backslash_in_a_remote_path_is_part_of_the_name() {
+        assert_eq!(basename(r"/d/a\b"), r"a\b");
+        assert_eq!(join_remote("/d", r"a\b"), r"/d/a\b");
+        assert_eq!(parent(r"/d/a\b").as_deref(), Some("/d"));
     }
 
     #[test]
