@@ -355,6 +355,12 @@ impl FilesPane {
             Some((_, Status::Connected)) if shown && self.stale => {
                 self.stale = false;
                 let path = self.pane(Side::Remote).path.clone();
+                if path != "." {
+                    // Back in a known folder: the listing does not count as a move, which is what
+                    // fills the tree otherwise.
+                    self.trees[Side::Remote as usize]
+                        .update(cx, |tree, cx| tree.set_current(&path, window, cx));
+                }
                 self.load(Side::Remote, path, Load::Navigate, window, cx);
             }
             Some((_, status)) if status != Status::Connected => self.stale = true,

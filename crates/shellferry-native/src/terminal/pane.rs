@@ -8,6 +8,7 @@ use alacritty_terminal::index::Point as GridPoint;
 use alacritty_terminal::term::TermMode;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::ContextMenuExt as _;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -24,6 +25,7 @@ use crate::common::events::{self, AppEvent};
 use crate::common::settings::ViewMode;
 use crate::common::state::{self, Panel};
 use crate::common::theme;
+use crate::security;
 
 /// Modes reset on the server by Reset Terminal, then the screen is redrawn.
 const RESET_REMOTE: &[u8] = b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[0m\x0c";
@@ -310,7 +312,14 @@ impl TerminalPane {
 
 impl Render for TerminalPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if std::mem::take(&mut self.refocus) {
+        // Never from behind a dialog or the app lock: what is typed there would run on the server.
+        // It stays pending, and closing them draws the window again.
+        if self.refocus
+            && !window.has_active_dialog(cx)
+            && !window.has_active_sheet(cx)
+            && !security::is_locked(cx)
+        {
+            self.refocus = false;
             window.focus(&self.focus, cx);
         }
         let root = div().size_full().flex().flex_col();
