@@ -95,6 +95,9 @@ pub struct Report {
     pub info: Vec<Finding>,
     pub unchecked: Vec<(String, String)>,
     pub snapshot: Snapshot,
+    /// Per category, the files this run could have found entries in; one ending in `/` stands for
+    /// everything under it.
+    pub seen: Snapshot,
     /// Every login used one key and only that key is registered.
     pub single_key: bool,
 }
@@ -204,6 +207,12 @@ pub fn analyze(facts: &Facts, client_ip: &str, nopasswd_user: Option<&str>) -> R
     network(&mut out, facts, nopasswd_user);
     files(&mut out, facts);
     services(&mut out, facts);
+    // A category with a readable source was looked at, even when nothing was in it.
+    for (category, source) in facts.all("seen").filter_map(|l| l.split_once('\t')) {
+        let sources = out.report.seen.entry(category.into()).or_default();
+        sources.insert(source.into());
+        out.report.snapshot.entry(category.into()).or_default();
+    }
     for category in looked(facts) {
         out.report.snapshot.entry(category.into()).or_default();
     }
@@ -213,14 +222,9 @@ pub fn analyze(facts: &Facts, client_ip: &str, nopasswd_user: Option<&str>) -> R
 /// The categories this run really read. One of these with nothing in it was empty; one that is
 /// missing from the snapshot was never checked or could not be read.
 fn looked(facts: &Facts) -> Vec<&'static str> {
-    let failed = |check: &str| facts.unchecked.iter().any(|(c, _)| c == check);
     let mut categories = Vec::new();
-    // Account records show that the run got as far as accounts, keys and schedules.
     if facts.first("passwd").is_some() {
-        categories.extend(["users", "cron"]);
-        if !failed("SSH keys") {
-            categories.push("keys");
-        }
+        categories.push("users");
     }
     // This SSH connection is a port, so no record at all means `ss` gave nothing.
     if facts.first("port").is_some() {
