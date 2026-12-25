@@ -1,5 +1,7 @@
 //! The terminal view: state, the grid element and the context menu.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::index::Point as GridPoint;
@@ -18,6 +20,7 @@ use super::input::{
 use super::links::Link;
 use super::paint::{self, Frame, Metrics, RowCache};
 use super::screen;
+use super::scrollbar;
 use super::sessions::{self, Shared, Terminals};
 use crate::common::events::{self, AppEvent};
 use crate::common::settings::{self, ViewMode};
@@ -45,6 +48,8 @@ pub struct TerminalPane {
     pub link: Option<Link>,
     pub last_paste: Option<(String, Instant)>,
     pub scroll_rest: f32,
+    /// Height of the grid as last laid out, for the scrollbar.
+    height: Rc<Cell<Pixels>>,
     /// In the invisible half of the cursor blink.
     pub blink_off: bool,
     blinking: bool,
@@ -81,6 +86,15 @@ impl TerminalPane {
         .detach();
         cx.observe(&state::entity(cx), |this, _, cx| this.on_state(cx))
             .detach();
+
+        // Ctrl+F and the zoom keys work anywhere in the window, as in the web app.
+        let handle = window.window_handle();
+        cx.observe_keystrokes(move |this, event, window, cx| {
+            if window.window_handle() == handle {
+                this.window_shortcut(event, window, cx);
+            }
+        })
+        .detach();
 
         cx.on_focus(&focus, window, |this, _, cx| this.report_focus(true, cx))
             .detach();
@@ -126,6 +140,7 @@ impl TerminalPane {
             link: None,
             last_paste: None,
             scroll_rest: 0.,
+            height: Rc::default(),
             blink_off: false,
             blinking: false,
             cache: RowCache::default(),
@@ -149,8 +164,7 @@ impl TerminalPane {
         if shown != self.shown {
             // Another tab or view: hand it the keyboard and forget the old one's state.
             if shown.as_ref().map(|s| &s.0) != self.shown.as_ref().map(|s| &s.0) {
-                self.find.open = false;
-                self.find.matches = Default::default();
+                self.find.reset();
                 self.commands.close();
                 self.link = None;
                 self.keyboard_selection = None;
@@ -219,6 +233,7 @@ impl TerminalPane {
         let options = sessions::options(settings);
         sessions::set_theme(preset.id);
         self.bounds = bounds;
+        self.height.set(bounds.size.height);
         self.metrics = Some(metrics.clone());
 
         // Before reading the grid, so output arriving from here on asks for another frame.
@@ -245,6 +260,8 @@ impl TerminalPane {
         };
         if resized {
             self.schedule_resize(cx);
+            // The lines were wrapped again.
+            self.refresh_find(false, cx);
         }
         // A held-back update sends no further event, so come back for it.
         self.sync_flush = deadline.map(|at| {
@@ -331,7 +348,10 @@ impl TerminalPane {
         let screen = div()
             .id("terminal-screen")
             .size_full()
-            .p_1()
+            .py_1()
+            .pl_1()
+            // The scrollbar's lane.
+            .pr(scrollbar::WIDTH)
             .bg(rgb(theme::current(cx).terminal.background))
             .map(|d| {
                 if self.link.is_some() {
@@ -389,6 +409,15 @@ impl TerminalPane {
             .w_full()
             .overflow_hidden()
             .child(screen)
+            .children(
+                self.metrics
+                    .as_ref()
+                    .zip(self.emulator(cx))
+                    .map(|(metrics, emulator)| {
+                        let colour = theme::current(cx).terminal.foreground;
+                        scrollbar::scrollbar(emulator, metrics.line, self.height.clone(), colour)
+                    }),
+            )
             .when(self.find.open, |d| d.child(self.find_bar(cx)))
     }
 }
@@ -408,7 +437,7 @@ impl Render for TerminalPane {
                 .child("No Active Terminal Session")
                 .child(
                     div()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::current(cx).ui.text_muted))
                         .child("Connect to an SSH host to open an interactive PTY shell."),
                 );
         }

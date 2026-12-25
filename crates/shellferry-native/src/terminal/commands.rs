@@ -136,7 +136,7 @@ impl TerminalPane {
                 Button::new("commands")
                     .outline()
                     .xsmall()
-                    .icon(Icon::new(IconName::Zap).text_color(rgb(theme::WARNING)))
+                    .icon(Icon::new(IconName::Zap).text_color(rgb(theme::current(cx).ui.warning)))
                     .label("Commands")
                     .selected(self.commands.open)
                     .tooltip("Quick Commands"),
@@ -162,7 +162,7 @@ impl TerminalPane {
                 .px_3()
                 .py_1()
                 .text_size(px(11.))
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(ui.text_muted))
                 .child(text)
         };
         let row = |id: SharedString, label: &str, command: &str| {
@@ -181,7 +181,7 @@ impl TerminalPane {
                     div()
                         .truncate()
                         .text_size(px(11.))
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(ui.text_muted))
                         .child(command.to_string()),
                 )
                 .on_click(
@@ -223,7 +223,7 @@ impl TerminalPane {
                         Icon::new(IconName::ChevronRight)
                             .size_3()
                             .mr_2()
-                            .text_color(rgb(theme::TEXT_MUTED)),
+                            .text_color(rgb(ui.text_muted)),
                     )
                     .into_any_element()
             })
@@ -292,7 +292,7 @@ impl TerminalPane {
                 )
             })
             .when_some(error, |d, error| {
-                d.child(div().px_2().text_color(rgb(theme::DANGER)).child(error))
+                d.child(div().px_2().text_color(rgb(ui.danger)).child(error))
             })
             .child(
                 div()

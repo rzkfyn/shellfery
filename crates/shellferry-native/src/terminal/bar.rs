@@ -47,7 +47,7 @@ impl TerminalPane {
                 .items_center()
                 .gap_2()
                 .child(status(
-                    theme::DANGER,
+                    ui.danger,
                     "Disconnected",
                     Icon::new(IconName::CircleAlert).size_3p5(),
                 ))
@@ -56,17 +56,13 @@ impl TerminalPane {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(status(
-                    theme::WARNING,
-                    "Reconnecting…",
-                    Spinner::new().xsmall(),
-                ))
+                .child(status(ui.warning, "Reconnecting…", Spinner::new().xsmall()))
                 .child(reconnect("Retry Now", "Retry now")),
-            Status::Connecting => status(theme::WARNING, "Connecting…", Spinner::new().xsmall()),
+            Status::Connecting => status(ui.warning, "Connecting…", Spinner::new().xsmall()),
             Status::Connected => status(
-                theme::SUCCESS,
+                ui.success,
                 "Connected",
-                div().size(px(6.)).rounded_full().bg(rgb(theme::SUCCESS)),
+                div().size(px(6.)).rounded_full().bg(rgb(ui.success)),
             ),
         };
         div()
@@ -105,7 +101,7 @@ impl TerminalPane {
                                 .border_color(rgb(ui.line))
                                 .bg(rgb(ui.surface))
                                 .text_size(px(11.))
-                                .text_color(rgb(theme::TEXT_DIM))
+                                .text_color(rgb(ui.text_dim))
                                 .child(format!("#{short}")),
                         )
                     })
@@ -137,7 +133,7 @@ impl TerminalPane {
                     .when(width >= px(1024.), |d| {
                         d.child(
                             div()
-                                .text_color(rgb(theme::TEXT_DIM))
+                                .text_color(rgb(ui.text_dim))
                                 .child("·  xterm-256color"),
                         )
                     }),

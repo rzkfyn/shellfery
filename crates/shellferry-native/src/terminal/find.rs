@@ -1,10 +1,12 @@
-//! Find in terminal: the matches in the whole buffer and the floating bar.
+//! Find in terminal: the floating bar and the state of the background search.
 
-use alacritty_terminal::event::EventListener;
-use alacritty_terminal::grid::Dimensions;
-use alacritty_terminal::index::{Boundary, Column, Direction, Point};
-use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
-use alacritty_terminal::term::Term;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use alacritty_terminal::grid::Dimensions as _;
+use alacritty_terminal::index::Point;
+use alacritty_terminal::term::search::Match;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -13,19 +15,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::pane::TerminalPane;
-use crate::common::theme;
+use super::search::{self, FindOptions, Text};
+use crate::common::{jobs, theme};
 
-/// Same cap as the web app's `highlightLimit`.
-const LIMIT: usize = 1000;
-/// xterm's `NON_WORD_CHARACTERS`, for whole-word matching.
-const NON_WORD: &str = " ~!@#$%^&*()+`-=[]{}|\\;:\"',./<>?\0\t";
-
-#[derive(Clone, Copy, Default)]
-pub struct FindOptions {
-    pub case: bool,
-    pub word: bool,
-    pub regex: bool,
-}
+/// Between searches that only follow new output.
+const FOLLOW_DELAY: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 pub struct Matches {
@@ -43,57 +37,18 @@ impl Matches {
     }
 }
 
-fn pattern(query: &str, options: FindOptions) -> String {
-    let body = if options.regex {
-        query.to_string()
-    } else {
-        let mut escaped = String::new();
-        for c in query.chars() {
-            if "\\.+*?()|[]{}^$#&-~".contains(c) {
-                escaped.push('\\');
-            }
-            escaped.push(c);
-        }
-        escaped
-    };
-    // Explicit either way: the engine is smart-case otherwise.
-    let flag = if options.case { "(?-i)" } else { "(?i)" };
-    format!("{flag}{body}")
-}
-
-/// `None` for a regular expression that does not compile.
-// ponytail: searches on the UI thread; a few ms for 5,000 lines. Move it off if it shows.
-pub fn search<T: EventListener>(
-    term: &Term<T>,
-    query: &str,
-    options: FindOptions,
-) -> Option<Vec<Match>> {
-    if query.is_empty() {
-        return Some(Vec::new());
-    }
-    let mut regex = RegexSearch::new(&pattern(query, options)).ok()?;
-    let start = Point::new(term.topmost_line(), Column(0));
-    let end = Point::new(term.bottommost_line(), term.last_column());
-    let separates = |point: Point| NON_WORD.contains(term.grid()[point].c);
-    let whole = |m: &Match| {
-        let (first, last) = (*m.start(), *m.end());
-        (first == start || separates(first.sub(term, Boundary::Grid, 1)))
-            && (last == end || separates(last.add(term, Boundary::Grid, 1)))
-    };
-    Some(
-        RegexIter::new(start, end, Direction::Right, term, &mut regex)
-            .filter(|m| !options.word || whole(m))
-            .take(LIMIT)
-            .collect(),
-    )
-}
-
 pub struct Find {
     pub input: Entity<InputState>,
     pub open: bool,
     options: FindOptions,
     pub matches: Matches,
     invalid: bool,
+    /// Bumped when what is searched for changes; an older search stops and is dropped.
+    generation: Arc<AtomicU64>,
+    /// One search at a time, so there is never more than one copy of the buffer.
+    running: bool,
+    /// Asked for while one was running; the flag is `jump`.
+    queued: Option<bool>,
 }
 
 impl Find {
@@ -111,7 +66,18 @@ impl Find {
             options: FindOptions::default(),
             matches: Matches::default(),
             invalid: false,
+            generation: Arc::default(),
+            running: false,
+            queued: None,
         }
+    }
+
+    /// Forgets the results; a search still running is dropped when it ends.
+    pub fn reset(&mut self) {
+        self.generation.fetch_add(1, Ordering::Relaxed);
+        self.queued = None;
+        self.open = false;
+        self.matches = Matches::default();
     }
 }
 
@@ -137,26 +103,91 @@ impl TerminalPane {
     }
 
     pub fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.find.open = false;
-        self.find.matches = Matches::default();
+        self.find.reset();
         window.focus(&self.focus, cx);
         cx.notify();
     }
 
-    /// Searches again. `jump` also picks a match and scrolls to it.
+    /// Searches again in the background. `jump` means the query changed: it also picks a match
+    /// and scrolls to it. Without it the results only follow the output.
     pub fn refresh_find(&mut self, jump: bool, cx: &mut Context<Self>) {
-        if !self.find.open {
+        let find = &mut self.find;
+        if !find.open {
             return;
         }
+        if jump {
+            find.generation.fetch_add(1, Ordering::Relaxed);
+        }
+        if find.running {
+            find.queued = Some(jump || find.queued == Some(true));
+        } else {
+            self.start_find(jump, cx);
+        }
+    }
+
+    fn start_find(&mut self, jump: bool, cx: &mut Context<Self>) {
         let query = self.find.input.read(cx).value();
+        let options = self.find.options;
+        let pattern = (!query.is_empty()).then(|| search::pattern(&query, options));
+        self.find.invalid = matches!(pattern, Some(None));
+        let (Some(Some(regex)), Some(emulator)) = (pattern, self.emulator(cx)) else {
+            self.find.matches = Matches::default();
+            cx.notify();
+            return;
+        };
+        self.find.running = true;
+        let latest = self.find.generation.clone();
+        let generation = latest.load(Ordering::Relaxed);
+        let job = jobs::blocking(move || {
+            if !jump {
+                std::thread::sleep(FOLLOW_DELAY);
+            }
+            let stale = || latest.load(Ordering::Relaxed) != generation;
+            if stale() {
+                return None;
+            }
+            // Locked only while copying; the search runs on the copy.
+            let text = Text::new(&emulator.lock().term);
+            let found = search::search(&text, &regex, options.word, stale)?;
+            Some((found, text.history))
+        });
+        cx.spawn(async move |this, cx| {
+            let found = job.await.flatten();
+            let _ = this.update(cx, |this, cx| {
+                this.find.running = false;
+                let current = this.find.generation.load(Ordering::Relaxed) == generation;
+                if let Some((found, history)) = found.filter(|_| current && this.find.open) {
+                    this.show_matches(found, history, jump, cx);
+                }
+                if let Some(jump) = this.find.queued.take() {
+                    this.start_find(jump, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// `history` is the scrollback size the matches were found at.
+    fn show_matches(
+        &mut self,
+        mut found: Vec<Match>,
+        history: usize,
+        jump: bool,
+        cx: &mut Context<Self>,
+    ) {
         let Some(emulator) = self.emulator(cx) else {
             return;
         };
         let mut emulator = emulator.lock();
-        let found = search(&emulator.term, &query, self.find.options);
-        self.find.invalid = found.is_none();
+        // Output since the copy moved the lines up. At the scrollback limit this cannot be seen,
+        // and the search queued by that output corrects it.
+        let moved = emulator.term.history_size() as i32 - history as i32;
+        for m in &mut found {
+            let shift = |p: &Point| Point::new(p.line - moved, p.column);
+            *m = shift(m.start())..=shift(m.end());
+        }
         let matches = &mut self.find.matches;
-        matches.list = found.unwrap_or_default();
+        matches.list = found;
         if jump {
             let from = emulator
                 .term
@@ -231,7 +262,7 @@ impl TerminalPane {
             .py_1()
             .rounded_lg()
             .border_1()
-            .border_color(rgb(if find.invalid { theme::DANGER } else { ui.line }))
+            .border_color(rgb(if find.invalid { ui.danger } else { ui.line }))
             .bg(rgb(ui.surface_subtle))
             .shadow_lg()
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -256,9 +287,9 @@ impl TerminalPane {
                                 div()
                                     .text_size(px(11.))
                                     .text_color(rgb(if find.invalid {
-                                        theme::DANGER
+                                        ui.danger
                                     } else {
-                                        theme::TEXT_MUTED
+                                        ui.text_muted
                                     }))
                                     .child(count),
                             )
@@ -312,34 +343,5 @@ impl TerminalPane {
                     .tooltip("Close Search (Escape)")
                     .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
             )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use alacritty_terminal::vte::ansi::CursorShape;
-    use shellferry_core::session::SessionManager;
-
-    use super::{search, FindOptions};
-    use crate::terminal::emulator::{Emulator, Options};
-
-    #[test]
-    fn case_word_and_regex_options() {
-        let options = Options {
-            cursor_shape: CursorShape::Block,
-            cursor_blink: false,
-            scrollback: 10,
-        };
-        let mut emulator = Emulator::new(SessionManager::new(), "a", options);
-        emulator.feed(b"Cat cat concat a.c abc");
-        let count = |query: &str, case, word, regex| {
-            search(&emulator.term, query, FindOptions { case, word, regex }).map(|m| m.len())
-        };
-        assert_eq!(count("cat", false, false, false), Some(3));
-        assert_eq!(count("Cat", true, false, false), Some(1));
-        assert_eq!(count("cat", false, true, false), Some(2));
-        assert_eq!(count("a.c", false, false, false), Some(1));
-        assert_eq!(count("a.c", false, false, true), Some(2));
-        assert_eq!(count("(", false, false, true), None);
     }
 }

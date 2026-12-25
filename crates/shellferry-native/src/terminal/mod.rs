@@ -13,6 +13,8 @@ mod mouse;
 mod paint;
 mod pane;
 mod screen;
+mod scrollbar;
+mod search;
 mod sessions;
 
 use std::time::Duration;
