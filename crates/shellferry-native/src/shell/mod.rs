@@ -28,7 +28,7 @@ pub use dashboard::Dashboard;
 pub use header::Header;
 pub use status_bar::StatusBar;
 
-use crate::common::state::{self, AppState, Panel};
+use crate::common::state::{AppState, Panel};
 
 const REPO_URL: &str = "https://github.com/rzkfyn/openterm";
 
@@ -60,10 +60,6 @@ fn close_security(state: &mut AppState) {
     if state.panel == Some(Panel::Security) {
         state.panel = None;
     }
-}
-
-fn open_security(cx: &mut App) {
-    state::update(cx, |s| s.panel = Some(Panel::Security));
 }
 
 /// Launch-time work, started by the header because `main.rs` belongs to the skeleton.

@@ -21,4 +21,5 @@ pub use onboarding::{open as open_onboarding, Onboarded};
 pub use passkey::toggle as toggle_passkey;
 pub use settings_tab::{ReportIssue, SecuritySettings};
 pub use two_factor::open as open_two_factor;
+pub use vault_dialog::open as open_vault;
 pub use widgets::BIOMETRIC_NAME;

@@ -13,7 +13,7 @@ use super::Dashboard;
 use crate::common::{connections, settings};
 use crate::security;
 use crate::shell::widgets::{self, icon};
-use crate::shell::{connection_form, import_export, open_security, settings_dialog};
+use crate::shell::{connection_form, import_export, settings_dialog};
 
 impl Dashboard {
     pub(super) fn top(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -54,7 +54,7 @@ impl Dashboard {
                     .icon(icon(glyph))
                     .label(label)
                     .tooltip(tip)
-                    .on_click(|_, _, cx| open_security(cx))
+                    .on_click(|_, window, cx| security::open_vault(window, cx))
             };
         let vault_dot = if status.is_unlocked {
             ui.success
@@ -229,7 +229,7 @@ impl Dashboard {
                             })
                             .on_click(move |_, window, cx| {
                                 if locked {
-                                    open_security(cx);
+                                    security::open_vault(window, cx);
                                 } else {
                                     import_export::open(window, cx);
                                 }
@@ -291,7 +291,7 @@ impl Dashboard {
                                 .outline()
                                 .small()
                                 .label("Set Master Password")
-                                .on_click(|_, _, cx| open_security(cx)),
+                                .on_click(|_, window, cx| security::open_vault(window, cx)),
                         )
                         .child(
                             Button::new("dismiss-reminder")
@@ -420,7 +420,7 @@ pub(super) fn locked(cx: &App) -> Div {
                 .small()
                 .icon(icon(IconName::LockOpen))
                 .label("Unlock Vault")
-                .on_click(|_, _, cx| open_security(cx)),
+                .on_click(|_, window, cx| security::open_vault(window, cx)),
         )
 }
 
