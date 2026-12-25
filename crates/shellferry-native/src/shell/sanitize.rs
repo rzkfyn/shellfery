@@ -66,10 +66,10 @@ mod tests {
             sanitize(r#"password="hunter2" token: abc123 Bearer a.b-c"#),
             r#"password=[REDACTED] token: [REDACTED] Bearer [REDACTED]"#
         );
-        // Documentation ranges.
+        // Documentation ranges. The IPv6 rule stops at "::", as the web app's does.
         assert_eq!(
             sanitize("to 192.0.2.7 and 2001:db8:0:1::2"),
-            "to [IP] and [IP]:2"
+            "to [IP] and [IP]2"
         );
         assert_eq!(
             sanitize("-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----"),

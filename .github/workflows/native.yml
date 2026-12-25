@@ -88,7 +88,8 @@ jobs:
           Compress-Archive -Path portable/* -DestinationPath "dist/ShellFerry-Native-$env:VERSION-windows-x64-portable.zip"
           choco install innosetup --no-progress -y
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" packaging\windows.iss
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          & $iscc.FullName "/DAppVersion=$env:VERSION" packaging\windows.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package for macOS
@@ -127,7 +128,7 @@ jobs:
             'Maintainer: ShellFerry <noreply@github.com>' \
             'Section: net' \
             'Priority: optional' \
-            'Depends: libc6, libgcc-s1, libfontconfig1, libfreetype6, libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libxcb1, libwayland-client0, libvulkan1' \
+            'Depends: libc6, libgcc-s1, libfontconfig1, libfreetype6, libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libxcb1, libwayland-client0, libvulkan1, libasound2, libzstd1' \
             'Description: SSH and SFTP client without a WebView' \
             > "$root/DEBIAN/control"
           dpkg-deb --root-owner-group --build "$root" "dist/shellferry-native_${VERSION}_amd64.deb"

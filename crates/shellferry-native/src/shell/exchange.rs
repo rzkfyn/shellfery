@@ -85,6 +85,9 @@ fn text_of<'a>(node: Node<'a, 'a>, tag: &str) -> Option<&'a str> {
 /// FileZilla writes remote folders as `1 0 3 opt 8 service1`: a type, then length and name pairs.
 fn decode_remote_dir(raw: &str) -> String {
     let raw = raw.trim();
+    if raw == "1 0" {
+        return "/".to_string();
+    }
     let decoded = (|| {
         let mut rest = raw.strip_prefix("1 0 ")?;
         let mut path = String::new();
@@ -260,6 +263,7 @@ mod tests {
     fn remote_folders_keep_spaces() {
         assert_eq!(decode_remote_dir("1 0 3 opt 8 my files"), "/opt/my files");
         assert_eq!(decode_remote_dir("/var/www"), "/var/www");
+        assert_eq!(decode_remote_dir(&super::encode_remote_dir("/")), "/");
     }
 
     #[test]

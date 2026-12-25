@@ -54,7 +54,7 @@ impl StatusBar {
                 div()
                     .flex()
                     .gap_1()
-                    .font_family("Consolas")
+                    .font_family(widgets::MONO)
                     .text_color(rgb(colour))
                     .child(format!("v{version}"))
                     .child(note),
@@ -118,7 +118,7 @@ impl StatusBar {
             .items_center()
             .gap_1p5()
             .min_w_0()
-            .font_family("Consolas");
+            .font_family(widgets::MONO);
         match session.status {
             Status::Disconnected => {
                 let id = session.id().to_string();
@@ -227,7 +227,7 @@ impl Render for StatusBar {
             .child(
                 div()
                     .ml_2()
-                    .font_family("Consolas")
+                    .font_family(widgets::MONO)
                     .text_color(rgb(ui.text_muted))
                     .child("UTF-8"),
             )

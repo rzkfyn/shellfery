@@ -124,7 +124,7 @@ impl Header {
                 div()
                     .max_w(px(130.))
                     .truncate()
-                    .font_family("Consolas")
+                    .font_family(widgets::MONO)
                     .when(dead, |d| d.line_through().text_color(rgb(ui.text_muted)))
                     .child(config.name.clone()),
             )

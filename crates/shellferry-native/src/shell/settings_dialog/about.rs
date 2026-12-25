@@ -110,7 +110,7 @@ pub(super) fn tab(cx: &App) -> Div {
                                 )
                                 .child(
                                     widgets::muted(cx)
-                                        .font_family("Consolas")
+                                        .font_family(widgets::MONO)
                                         .child(format!("v{}", update::VERSION)),
                                 ),
                         )

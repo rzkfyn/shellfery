@@ -14,6 +14,15 @@ use gpui_kit::*;
 
 use crate::common::theme::{self, UiColors};
 
+/// A monospace family each system ships.
+pub const MONO: &str = if cfg!(windows) {
+    "Consolas"
+} else if cfg!(target_os = "macos") {
+    "Menlo"
+} else {
+    "DejaVu Sans Mono"
+};
+
 pub fn ui(cx: &App) -> UiColors {
     theme::current(cx).ui
 }

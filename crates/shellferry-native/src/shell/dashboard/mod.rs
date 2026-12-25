@@ -214,7 +214,7 @@ impl Dashboard {
                     )
                     .child(
                         widgets::muted(cx)
-                            .font_family("Consolas")
+                            .font_family(widgets::MONO)
                             .truncate()
                             .child(format!("{}@{}:{}", conn.username, conn.host, conn.port)),
                     ),
@@ -233,7 +233,7 @@ impl Dashboard {
             .child(
                 widgets::muted(cx)
                     .mr_2()
-                    .font_family("Consolas")
+                    .font_family(widgets::MONO)
                     .child(rows::short_date(conn.updated_at)),
             )
             .child(

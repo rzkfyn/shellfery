@@ -293,7 +293,7 @@ impl Render for Report {
                         .bg(rgb(ui.app))
                         .border_1()
                         .border_color(rgb(ui.line))
-                        .font_family("Consolas")
+                        .font_family(widgets::MONO)
                         .child(json),
                 )
             });

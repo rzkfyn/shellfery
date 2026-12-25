@@ -78,7 +78,7 @@ impl Picker {
                 div()
                     .p_1p5()
                     .bg(rgb(term.background))
-                    .font_family("Consolas")
+                    .font_family(widgets::MONO)
                     .child(line(term.ansi[10], "user@host:~$ ls"))
                     .child(line(term.foreground, "notes.txt  build.sh"))
                     .child(
