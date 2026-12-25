@@ -1,0 +1,85 @@
+# ShellFerry Native
+
+The same screens as the Tauri app, drawn with GPUI. Both use `../shellferry-core`.
+
+## Who owns what (under `src/`)
+
+| Folder | Owner | Views the window already mounts |
+| --- | --- | --- |
+| `terminal/` | terminal view, find, context menu, Commands menu, History | `TerminalPane`, `HistoryPanel`, `open_output` |
+| `files/` | trees, file panes, transfers, bookmarks, editor | `FilesPane` |
+| `shell/` | dashboard, header, tabs, status bar, connection forms, settings, import, themes, first-launch picker | `Header`, `StatusBar`, `Dashboard` |
+| `security/` | vault, TOTP, app lock, biometrics, Monitor, Security tab | `MonitorPanel`, `SecurityPanel`, `LockScreen` |
+| `common/` | state, settings, theme, jobs, events, window layout | shared: change only when a feature cannot work without it |
+
+Keep those names and their `new(window, cx)`; replace the bodies, split into files as you like.
+Add dependencies only when needed: `Cargo.toml` and `Cargo.lock` are the one place owners collide.
+
+## State
+
+`state::read(cx)` / `state::update(cx, |s| ..)`: sessions, active session, view mode, side panel.
+A view that draws them observes: `cx.observe(&state::entity(cx), |_, _, cx| cx.notify())`.
+Open or close a side panel by setting `s.panel`. Connect and reconnect with `state::connect`,
+close with `state::disconnect`. `state::core(cx)` gives the `SessionManager` and `VaultState`.
+
+## Background job
+
+Network, disk and terminal parsing never run on the UI thread.
+
+```rust
+let core = state::core(cx);
+jobs::run(window, cx,
+    move || sftp::list_sftp_dir(&core.sessions, &id, &path, 0, 100),
+    |view, result, _window, cx| { view.show(result); cx.notify(); });
+```
+
+Wrap anything that rewrites the vault, profiles or TOTP file in `jobs::locked(..)`.
+`ssh::write_ssh`, `ssh::resize_pty` and `disconnect` only queue, so call them directly.
+
+## Events
+
+Pass `events::sink(cx)` to core calls that report (transfers), then subscribe:
+
+```rust
+cx.subscribe(&events::hub(cx), |view, _, event: &AppEvent, cx| ..).detach();
+```
+
+Terminal output does not travel as events. `terminal::open_output` returns the handler that runs
+on the SSH reader thread; parse there. The UI gets one `AppEvent::Output(id)` and no more until
+`events::output_drawn(id, cx)`, so redraws stay at one per frame. Watch a remote file with
+`sftp::watch_remote_file` and its own callback.
+
+## Dialogs, menus, splitters
+
+Use gpui-kit's: `window.open_dialog(cx, |dialog, _, _| ..)` and `open_alert_dialog`
+(`component::WindowExt`), `element.context_menu(..)` (`component::menu::ContextMenuExt`),
+`h_resizable` / `v_resizable`, or `resize_handle` (`component::resizable`, see `common/layout.rs`).
+
+## Theme
+
+Colours come from `theme::current(cx)` (`ui`, `terminal`) and the constants in `theme.rs`.
+`theme::set(id, cx)` switches and saves. gpui-component widgets follow.
+
+## Add a setting
+
+Add the field and its default to `Settings` in `common/settings.rs` (JSON names are camelCase, as
+in the web app). Read with `settings::get(cx)`, change with `settings::update(cx, |s| ..)`.
+
+## Check a build
+
+Rust 1.101.0 is pinned here only. On Windows use PowerShell (the OpenSSL build needs it):
+
+```sh
+cd crates/shellferry-native
+cargo check --all-targets
+```
+
+`use gpui_kit::*` brings in GPUI's own `test` macro: in test modules import names one by one.
+
+## Keep apart from the Tauri app
+
+- `paths::set_identifier` is the first call in `main`; the id differs from the Tauri one.
+- Never call `migrate::run()`: it moves the old app's files into the caller's folder.
+- The web app caches remote files under `~/.openterm/openterm-remote-cache`. Use a different
+  folder for native edit and drag-out copies.
+- The core saves unknown host keys to `~/.ssh/known_hosts` without asking, as the Tauri app does.
