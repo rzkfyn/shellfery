@@ -68,7 +68,9 @@ impl FilesPane {
                     .collect();
                 let mut drag = drag.clone();
                 drag.label = select::summarize(&names).into();
-                cx.new(|_| drag)
+                let label = cx.new(|_| drag);
+                view.update(cx, |this, _| this.drag_label = Some(label.downgrade()));
+                label
             })
             .when_some(folder.clone(), |row, folder| {
                 let target = folder.clone();
@@ -147,16 +149,11 @@ impl FilesPane {
         cx: &mut Context<Self>,
     ) {
         // Our own drag, come back over the window.
-        let names = |paths: &[std::path::PathBuf]| -> Vec<_> {
-            paths
-                .iter()
-                .filter_map(|p| p.file_name().map(|n| n.to_owned()))
-                .collect()
-        };
-        if let Some((drag, sent)) = self.outbound.take() {
-            if names(&sent) == names(files.paths()) {
-                return self.drop_files(side, folder, &drag, window, cx);
+        if let Some(out) = self.outbound.take().filter(|o| o.is_ours(files.paths())) {
+            if out.side != side {
+                self.transfer(side == Side::Remote, out.sources, folder, window, cx);
             }
+            return;
         }
         let sources: Vec<String> = files
             .paths()

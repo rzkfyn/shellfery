@@ -3,10 +3,29 @@
 //! GPUI can do this only on macOS and Wayland. Windows and macOS share the `drag`
 //! crate here; Wayland uses GPUI (see `dnd.rs`); X11 has neither, so it is off.
 
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
 use gpui_kit::*;
 
 use super::dnd::DragFiles;
-use super::FilesPane;
+use super::{FilesPane, Side};
+
+/// What was handed to the OS, so a drop back onto the window is a pane-to-pane one.
+pub(super) struct Outbound {
+    pub side: Side,
+    /// The paths in the pane they were dragged from.
+    pub sources: Vec<String>,
+    files: Vec<PathBuf>,
+    ended: Arc<AtomicBool>,
+}
+
+impl Outbound {
+    pub fn is_ours(&self, dropped: &[PathBuf]) -> bool {
+        !self.ended.load(Ordering::Relaxed) && self.files == dropped
+    }
+}
 
 #[cfg(not(any(windows, target_os = "macos")))]
 impl FilesPane {
@@ -21,16 +40,14 @@ impl FilesPane {
 
 #[cfg(any(windows, target_os = "macos"))]
 mod native {
-    use std::path::PathBuf;
-
     use raw_window_handle::{
         HandleError, HasWindowHandle, RawWindowHandle, WindowHandle as RawHandle,
     };
 
     use super::*;
     use crate::common::{jobs, state};
+    use crate::files::cache;
     use crate::files::paths::CacheKind;
-    use crate::files::{cache, Side};
 
     const ICON: &[u8] = include_bytes!("../../../../src-tauri/icons/drag-icon.png");
 
@@ -63,11 +80,15 @@ mod native {
             let side = drag.side;
             let selected: Vec<String> = self.dragged(&drag).into_iter().map(|e| e.path).collect();
             if side == Side::Local {
-                let files = selected.into_iter().map(PathBuf::from).collect();
-                return self.start_os_drag(drag, files, window, cx);
+                let files = selected.iter().map(PathBuf::from).collect();
+                let selected_sources = selected;
+                return self.start_os_drag(side, selected_sources, files, window, cx);
             }
             // The OS needs real files, so remote ones are downloaded first.
-            let session = self.session.clone().unwrap_or_default();
+            let asked = self.session.clone();
+            let session = asked.clone().unwrap_or_default();
+            let sources = selected.clone();
+            let label = self.drag_label.clone();
             let core = state::core(cx);
             self.fetching_drag = true;
             jobs::run(
@@ -81,11 +102,13 @@ mod native {
                 },
                 move |this, result, window, cx| {
                     this.fetching_drag = false;
+                    if this.session != asked {
+                        return;
+                    }
+                    // Released meanwhile: there is nothing left to hand over.
+                    let held = cx.has_active_drag() && label.and_then(|l| l.upgrade()).is_some();
                     match result {
-                        // Released meanwhile: there is nothing left to hand over.
-                        Ok(files) if cx.has_active_drag() => {
-                            this.start_os_drag(drag, files, window, cx)
-                        }
+                        Ok(files) if held => this.start_os_drag(side, sources, files, window, cx),
                         Ok(_) => {}
                         Err(error) => {
                             this.report(side, format!("Failed to drag files: {error}"), cx)
@@ -97,7 +120,8 @@ mod native {
 
         fn start_os_drag(
             &mut self,
-            drag: DragFiles,
+            side: Side,
+            sources: Vec<String>,
             files: Vec<PathBuf>,
             window: &mut Window,
             cx: &mut Context<Self>,
@@ -108,8 +132,13 @@ mod native {
             if files.is_empty() {
                 return;
             }
-            let side = drag.side;
-            self.outbound = Some((drag, files.clone()));
+            let ended = Arc::new(AtomicBool::new(false));
+            self.outbound = Some(Outbound {
+                side,
+                sources,
+                files: files.clone(),
+                ended: ended.clone(),
+            });
             cx.stop_active_drag(window);
             let view = cx.weak_entity();
             // The Windows drag loop blocks and calls back into the app, so it must
@@ -120,14 +149,11 @@ mod native {
                         &Handle(raw),
                         drag::DragItem::Files(files),
                         drag::Image::Raw(ICON.to_vec()),
-                        |_, _| {},
+                        // macOS returns at once and reports the end here.
+                        move |_, _| ended.store(true, Ordering::Relaxed),
                         drag::Options::default(),
                     );
                     let _ = view.update(cx, |this, cx| {
-                        // macOS returns at once; its drop back onto us still needs this.
-                        if cfg!(windows) {
-                            this.outbound = None;
-                        }
                         if let Err(error) = result {
                             this.report(side, format!("Failed to drag files: {error}"), cx);
                         }

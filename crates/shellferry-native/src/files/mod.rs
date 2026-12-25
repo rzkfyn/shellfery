@@ -9,6 +9,7 @@ mod dnd;
 mod drag_out;
 mod editor;
 mod format;
+mod headers;
 mod keys;
 mod menu;
 mod ops;
@@ -120,8 +121,10 @@ pub struct FilesPane {
     bookmarks_open: bool,
     /// Pointer and column width when a column resize began.
     column_start: (Pixels, f32),
-    /// What was last dragged out to the OS, and the files handed over.
-    outbound: Option<(dnd::DragFiles, Vec<std::path::PathBuf>)>,
+    /// The drag now running in the OS.
+    outbound: Option<drag_out::Outbound>,
+    /// The label of the last row drag; it dies with that drag.
+    drag_label: Option<WeakEntity<dnd::DragFiles>>,
     /// Remote files are being downloaded to drag them out.
     fetching_drag: bool,
     /// Sessions whose externally edited files were just uploaded.
@@ -180,6 +183,7 @@ impl FilesPane {
             bookmarks_open: false,
             column_start: (px(0.), 0.),
             outbound: None,
+            drag_label: None,
             fetching_drag: false,
             uploaded,
         };

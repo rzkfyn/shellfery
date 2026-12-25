@@ -278,6 +278,7 @@ impl FilesPane {
         let core = state::core(cx);
         let uploaded = self.uploaded.clone();
         let name = paths::basename(&entry.path).to_string();
+        let asked = self.session.clone();
         jobs::run(
             window,
             cx,
@@ -299,6 +300,9 @@ impl FilesPane {
                 )
             },
             move |this, result, _, cx| {
+                if side == Side::Remote && this.session != asked {
+                    return;
+                }
                 if let Err(error) = result {
                     let error = format!("Failed to open {name} in external editor: {error}");
                     this.report(side, error, cx);
@@ -318,7 +322,8 @@ impl FilesPane {
         if selected.is_empty() {
             return;
         }
-        let session = self.session.clone().unwrap_or_default();
+        let asked = self.session.clone();
+        let session = asked.clone().unwrap_or_default();
         let core = state::core(cx);
         jobs::run(
             window,
@@ -337,6 +342,9 @@ impl FilesPane {
                 local_fs::copy_files_to_system_clipboard(&files)
             },
             move |this, result, _, cx| {
+                if side == Side::Remote && this.session != asked {
+                    return;
+                }
                 if let Err(error) = result {
                     this.report(side, format!("Failed to copy files: {error}"), cx);
                 }
