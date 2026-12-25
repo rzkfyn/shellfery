@@ -66,7 +66,7 @@ struct KeyringStore;
 
 impl KeyringStore {
     fn entry() -> Result<keyring::Entry, String> {
-        keyring::Entry::new(crate::paths::IDENTIFIER, "totp-secret")
+        keyring::Entry::new(crate::paths::identifier(), "totp-secret")
             .map_err(|e| format!("OS keychain unavailable: {e}"))
     }
 }

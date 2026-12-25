@@ -8,10 +8,10 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use ssh2::{CheckResult, KnownHostFileKind, MethodType, Session};
-use tauri::{AppHandle, Emitter, Runtime};
 use tokio::sync::mpsc::unbounded_channel;
 use uuid::Uuid;
 
+use crate::events::{Event, EventSink};
 use crate::models::{AuthType, SessionConfig};
 use crate::session::{ActiveSession, PtyMsg, SessionManager};
 
@@ -493,16 +493,16 @@ fn resize_channel(channel: &Mutex<ssh2::Channel>, cols: u32, rows: u32) {
     eprintln!("[PTY Writer] PTY resize timed out");
 }
 
-pub fn connect_ssh<R: Runtime>(
-    app: AppHandle<R>,
+pub fn connect_ssh(
+    events: EventSink,
     manager: &SessionManager,
     config: SessionConfig,
 ) -> Result<String, String> {
-    connect_ssh_with(app, manager, config, &ConnectOptions::default())
+    connect_ssh_with(events, manager, config, &ConnectOptions::default())
 }
 
-pub fn connect_ssh_with<R: Runtime>(
-    app: AppHandle<R>,
+pub fn connect_ssh_with(
+    events: EventSink,
     manager: &SessionManager,
     config: SessionConfig,
     opts: &ConnectOptions,
@@ -548,14 +548,14 @@ pub fn connect_ssh_with<R: Runtime>(
     let channel_reader = channel_arc.clone();
     let channel_writer = channel_arc.clone();
 
-    // 5. Spawn PTY Reader Thread -> Tauri Event Emitter
-    let app_reader = app.clone();
+    // 5. Spawn PTY Reader Thread -> host event sink
     let s_id_reader = session_id.clone();
     thread::spawn(move || {
         let mut buf = [0u8; 8192];
         let mut carry = Vec::new();
-        let event_name = format!("ssh:data:{}", s_id_reader);
-        let closed_event = format!("ssh:closed:{}", s_id_reader);
+        let send_data = |data: String| {
+            events(Event::SshData { session_id: s_id_reader.clone(), data });
+        };
 
         eprintln!("[PTY Reader] Thread started for session {}", s_id_reader);
 
@@ -580,7 +580,7 @@ pub fn connect_ssh_with<R: Runtime>(
                 Ok(n) => {
                     let chunk = decode_utf8_chunk(&mut carry, &buf[..n]);
                     if !chunk.is_empty() {
-                        let _ = app_reader.emit(&event_name, chunk);
+                        send_data(chunk);
                     }
                 }
                 Err(e) => {
@@ -599,12 +599,12 @@ pub fn connect_ssh_with<R: Runtime>(
 
         is_alive_reader.store(false, Ordering::SeqCst);
         if !carry.is_empty() {
-            let _ = app_reader.emit(&event_name, String::from_utf8_lossy(&carry).to_string());
+            send_data(String::from_utf8_lossy(&carry).to_string());
         }
         // Closed or replaced by the app: a late event would hit the listener of the next connection
         // that uses this id, so only an unexpected end is reported.
         if !torn_down_reader.load(Ordering::SeqCst) {
-            let _ = app_reader.emit(&closed_event, ());
+            events(Event::SshClosed { session_id: s_id_reader.clone() });
         }
         eprintln!("[PTY Reader] Thread finished for session {}", s_id_reader);
     });

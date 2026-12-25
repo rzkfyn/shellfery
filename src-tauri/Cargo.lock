@@ -4383,10 +4383,33 @@ dependencies = [
 name = "shellferry"
 version = "0.8.7"
 dependencies = [
+ "dirs 5.0.1",
+ "drag",
+ "dunce",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "shellferry-core",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-drag",
+ "tauri-plugin-process",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "thiserror 1.0.69",
+ "tokio",
+ "uuid",
+ "windows 0.58.0",
+]
+
+[[package]]
+name = "shellferry-core"
+version = "0.1.0"
+dependencies = [
  "aes-gcm 0.10.3",
  "block2",
  "dirs 5.0.1",
- "drag",
  "dunce",
  "hmac 0.12.1",
  "keyring",
@@ -4401,14 +4424,6 @@ dependencies = [
  "sha2 0.10.9",
  "ssh-key",
  "ssh2",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-drag",
- "tauri-plugin-process",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "thiserror 1.0.69",
  "tokio",
  "uuid",
  "windows 0.58.0",

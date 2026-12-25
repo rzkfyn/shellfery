@@ -7,7 +7,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use crate::paths::{IDENTIFIER, LEGACY_IDENTIFIER};
+use crate::paths::{identifier, LEGACY_IDENTIFIER};
 
 const OWN_FILES: &[&str] = &["vault.enc", "connections.json", "totp.json"];
 
@@ -15,7 +15,7 @@ const OWN_FILES: &[&str] = &["vault.enc", "connections.json", "totp.json"];
 /// legacy files stay where they were.
 pub fn run() {
     if let Some(base) = dirs::config_dir() {
-        for (name, result) in move_own_files(&base.join(LEGACY_IDENTIFIER), &base.join(IDENTIFIER)) {
+        for (name, result) in move_own_files(&base.join(LEGACY_IDENTIFIER), &base.join(identifier())) {
             if let Err(e) = result {
                 eprintln!("[ShellFerry] migrate {name} failed, legacy copy kept: {e}");
             }
@@ -26,7 +26,7 @@ pub fn run() {
     #[cfg(target_os = "windows")]
     if let Some(base) = dirs::data_local_dir() {
         let rel = Path::new("EBWebView").join("Default").join("Local Storage");
-        if let Err(e) = copy_dir_if_absent(&base.join(LEGACY_IDENTIFIER).join(&rel), &base.join(IDENTIFIER).join(&rel)) {
+        if let Err(e) = copy_dir_if_absent(&base.join(LEGACY_IDENTIFIER).join(&rel), &base.join(identifier()).join(&rel)) {
             eprintln!("[ShellFerry] migrate UI preferences failed: {e}");
         }
     }

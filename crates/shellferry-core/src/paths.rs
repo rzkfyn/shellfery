@@ -1,19 +1,30 @@
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-
-/// Must match `identifier` in tauri.conf.json (enforced by test).
-pub const IDENTIFIER: &str = "io.github.rzkfyn.shellferry";
+use std::sync::OnceLock;
 
 /// Identifier used before the ShellFerry rename. Shared with an unrelated app, so only our own
 /// files are migrated out of it.
 pub const LEGACY_IDENTIFIER: &str = "com.openterm.app";
 
+static IDENTIFIER: OnceLock<&str> = OnceLock::new();
+
+/// Names the config directory and the keyring service. The host app calls this once, before
+/// anything else in this crate. Later calls are ignored.
+pub fn set_identifier(identifier: &'static str) {
+    let _ = IDENTIFIER.set(identifier);
+}
+
+/// Panics if the host never chose one: a default would let one app write into another's files.
+pub fn identifier() -> &'static str {
+    IDENTIFIER.get().expect("paths::set_identifier was not called")
+}
+
 /// Per-user config dir for app data (`%APPDATA%\<id>` on Windows).
 pub fn config_dir() -> Result<PathBuf, String> {
     let dir = dirs::config_dir()
         .ok_or("Cannot resolve config directory")?
-        .join(IDENTIFIER);
+        .join(identifier());
     fs::create_dir_all(&dir).map_err(|e| format!("Failed to create config dir: {e}"))?;
     Ok(dir)
 }
@@ -67,12 +78,5 @@ mod tests {
         assert!(write_atomic(&blocked, b"x").is_err());
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
         let _ = fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn identifier_matches_tauri_conf() {
-        let conf: serde_json::Value =
-            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        assert_eq!(conf["identifier"], IDENTIFIER);
     }
 }

@@ -1,21 +1,34 @@
-pub mod biometrics;
-pub mod local_fs;
-pub mod migrate;
-pub mod models;
-pub mod paths;
-pub mod session;
-pub mod sftp;
-pub mod ssh;
-pub mod storage;
-pub mod totp;
-pub mod vault;
+pub use shellferry_core::{
+    biometrics, events, local_fs, migrate, models, paths, session, sftp, ssh, storage, totp, vault,
+};
 
+use std::sync::Arc;
+
+use events::{Event, EventSink};
 use models::{PaginatedEntries, SessionConfig};
 use session::SessionManager;
 use storage::SavedConnection;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use totp::{TotpConfig, TotpSetupInfo};
 use vault::{VaultState, VaultStatus};
+
+/// Must match `identifier` in tauri.conf.json (enforced by test).
+pub const IDENTIFIER: &str = "io.github.rzkfyn.shellferry";
+
+/// Core events under the names the React side listens to.
+pub fn event_sink<R: tauri::Runtime>(app: AppHandle<R>) -> EventSink {
+    Arc::new(move |event| {
+        let _ = match event {
+            Event::SshData { session_id, data } => {
+                app.emit(&format!("ssh:data:{session_id}"), data)
+            }
+            Event::SshClosed { session_id } => app.emit(&format!("ssh:closed:{session_id}"), ()),
+            Event::TransferProgress(update) => {
+                app.emit(&format!("transfer:progress:{}", update.transfer_id), update)
+            }
+        };
+    })
+}
 
 /// Plain `fn` commands run on the main thread; anything that can block goes through here.
 async fn blocking<T: Send + 'static>(
@@ -256,7 +269,7 @@ async fn ssh_connect(
 ) -> Result<String, String> {
     eprintln!("[ssh_connect] Connecting to {}:{} as {}", config.host, config.port, config.username);
     let mgr = manager.inner().clone();
-    blocking(move || ssh::connect_ssh(app, &mgr, config)).await
+    blocking(move || ssh::connect_ssh(event_sink(app), &mgr, config)).await
 }
 
 #[tauri::command]
@@ -323,7 +336,7 @@ async fn sftp_download(
     let manager = manager.inner().clone();
     blocking(move || {
         sftp::download_sftp_file(
-            app,
+            event_sink(app),
             &manager,
             &session_id,
             &remote_path,
@@ -346,7 +359,7 @@ async fn sftp_upload(
     let manager = manager.inner().clone();
     blocking(move || {
         sftp::upload_sftp_file(
-            app,
+            event_sink(app),
             &manager,
             &session_id,
             &local_path,
@@ -643,8 +656,6 @@ async fn watch_and_sync_remote_file(
     remote_path: String,
     local_path: String,
 ) -> Result<(), String> {
-    use tauri::Emitter;
-
     let manager = manager.inner().clone();
     blocking(move || {
         let payload = serde_json::json!({
@@ -691,7 +702,6 @@ fn init_low_memory_listener(app_handle: AppHandle) {
     std::thread::Builder::new()
         .name("low-memory-listener".to_string())
         .spawn(move || unsafe {
-            use tauri::Emitter;
             use windows::Win32::Foundation::WAIT_OBJECT_0;
             use windows::Win32::System::Memory::{
                 CreateMemoryResourceNotification, LowMemoryResourceNotification,
@@ -743,6 +753,8 @@ fn setup_panic_hook() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // First: the panic hook already needs the config dir.
+    paths::set_identifier(IDENTIFIER);
     setup_panic_hook();
 
     #[cfg(target_os = "windows")]
@@ -838,4 +850,14 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn identifier_matches_tauri_conf() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["identifier"], super::IDENTIFIER);
+    }
 }

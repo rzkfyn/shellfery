@@ -7,8 +7,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use ssh2::{ErrorCode, FileStat, OpenFlags, OpenType};
-use tauri::{AppHandle, Emitter, Runtime};
 
+use crate::events::{Event, EventSink};
 use crate::local_fs::{self, PathAccessMode};
 use crate::models::{FileEntry, FileStatInfo, PaginatedEntries, TransferProgress, TransferStatus};
 use crate::session::{ActiveSession, SessionManager};
@@ -560,8 +560,8 @@ pub fn download_sftp_file_sync(
 }
 
 /// Run a transfer on its own thread and report exactly one final status.
-fn spawn_transfer<R: Runtime>(
-    app: AppHandle<R>,
+fn spawn_transfer(
+    events: EventSink,
     manager: &SessionManager,
     session_id: &str,
     transfer_id: &str,
@@ -577,13 +577,12 @@ fn spawn_transfer<R: Runtime>(
     let manager = manager.clone();
 
     thread::spawn(move || {
-        let event_name = format!("transfer:progress:{}", transfer_id);
         let file_name = extract_filename(&source_path);
         let last = RefCell::new((file_name.clone(), 0, 0));
         let emit = |update: TransferProgress| {
             *last.borrow_mut() =
                 (update.file_name.clone(), update.bytes_transferred, update.total_bytes);
-            let _ = app.emit(&event_name, update);
+            events(Event::TransferProgress(update));
         };
 
         let result = with_transfer_sftp(&session, &cancel_token, |sftp| {
@@ -604,7 +603,7 @@ fn spawn_transfer<R: Runtime>(
                 ..progress(&transfer_id, &source_path, 0, 0, TransferStatus::Failed)
             },
         };
-        let _ = app.emit(&event_name, update);
+        events(Event::TransferProgress(update));
 
         manager.remove_transfer(&transfer_id);
     });
@@ -613,8 +612,8 @@ fn spawn_transfer<R: Runtime>(
 }
 
 /// Direct-to-Disk SFTP Download (Zero Binary in JavaScript)
-pub fn download_sftp_file<R: Runtime>(
-    app: AppHandle<R>,
+pub fn download_sftp_file(
+    events: EventSink,
     manager: &SessionManager,
     session_id: &str,
     remote_path: &str,
@@ -627,7 +626,7 @@ pub fn download_sftp_file<R: Runtime>(
     let id = transfer_id.to_string();
 
     spawn_transfer(
-        app,
+        events,
         manager,
         session_id,
         transfer_id,
@@ -666,8 +665,8 @@ pub fn download_sftp_file<R: Runtime>(
 }
 
 /// Direct-to-Disk SFTP Upload (Zero Binary in JavaScript)
-pub fn upload_sftp_file<R: Runtime>(
-    app: AppHandle<R>,
+pub fn upload_sftp_file(
+    events: EventSink,
     manager: &SessionManager,
     session_id: &str,
     local_path: &str,
@@ -680,7 +679,7 @@ pub fn upload_sftp_file<R: Runtime>(
     let id = transfer_id.to_string();
 
     spawn_transfer(
-        app,
+        events,
         manager,
         session_id,
         transfer_id,
