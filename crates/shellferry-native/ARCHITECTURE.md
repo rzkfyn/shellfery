@@ -123,5 +123,6 @@ cargo check --all-targets
   `text_dim`, `text_muted`, `accent`, `primary`, `success`, `warning`, `danger`). The constants of
   the same names in `theme.rs` are the dark-theme values.
 - The first launch opens one dialog at a time (`shell/first_launch.rs`): theme picker, the offer
-  to copy the Tauri app's connections, privacy consent.
+  to copy the Tauri app's connections. The React sizes live in `shell/widgets.rs`: `button`,
+  `icon_button`, `input`, `on_off`.
 - Packaging files are in `packaging/`; the version shown and packaged is `Cargo.toml`'s.
