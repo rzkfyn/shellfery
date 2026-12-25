@@ -43,6 +43,8 @@ pub struct Session {
     pub saved_id: Option<String>,
     pub bookmarks: Vec<ConnectionBookmark>,
     pub quick_commands: Vec<QuickCommand>,
+    /// The shell's working directory as last reported with OSC 7, for terminal/SFTP sync.
+    pub cwd: Option<String>,
 }
 
 impl Session {
@@ -53,6 +55,7 @@ impl Session {
             saved_id: None,
             bookmarks: Vec::new(),
             quick_commands: Vec::new(),
+            cwd: None,
         }
     }
 
@@ -292,7 +295,9 @@ fn start(
     }
     events::register_output(&id, terminal::open_output(&id, cx), cx);
     let (sink, core, config) = (events::sink(cx), core(cx), session.config.clone());
-    let result = jobs::blocking(move || ssh::connect_ssh(sink, &core.sessions, config));
+    let result = jobs::blocking(move || {
+        ssh::connect_ssh_with(sink, &core.sessions, config, &terminal::connect_options())
+    });
     // Spawned on the app, not a view: the state must change even if a dialog was closed.
     cx.spawn(async move |cx| {
         let Some(result) = result.await else { return };

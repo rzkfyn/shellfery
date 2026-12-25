@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use tokio::sync::mpsc::unbounded_channel;
@@ -16,6 +16,15 @@ use super::ConnectOptions;
 use crate::events::{Event, EventSink};
 use crate::models::SessionConfig;
 use crate::session::{ActiveSession, PtyMsg, SessionManager};
+
+/// How long the reader waits when there is nothing to read.
+fn poll_delay(active: Option<Duration>, since_activity: Duration) -> Duration {
+    const IDLE: Duration = Duration::from_millis(15);
+    match active {
+        Some(fast) if since_activity < Duration::from_millis(100) => fast,
+        _ => IDLE,
+    }
+}
 
 /// Decode PTY output, keeping an incomplete trailing character in `carry` for the next read.
 /// Invalid bytes become U+FFFD and never stall the output.
@@ -121,6 +130,10 @@ pub fn connect_ssh_with(
     let channel_reader = channel_arc.clone();
     let channel_writer = channel_arc.clone();
 
+    let active_poll = opts.active_poll;
+    let activity = Arc::new(Mutex::new(Instant::now()));
+    let activity_writer = activity.clone();
+
     // 5. Spawn PTY Reader Thread -> host event sink
     let s_id_reader = session_id.clone();
     thread::spawn(move || {
@@ -148,9 +161,10 @@ pub fn connect_ssh_with(
                         eprintln!("[ShellFerry] Remote channel reported EOF");
                         break;
                     }
-                    thread::sleep(Duration::from_millis(15));
+                    thread::sleep(poll_delay(active_poll, activity.lock().elapsed()));
                 }
                 Ok(n) => {
+                    *activity.lock() = Instant::now();
                     let chunk = decode_utf8_chunk(&mut carry, &buf[..n]);
                     if !chunk.is_empty() {
                         send_data(chunk);
@@ -161,7 +175,7 @@ pub fn connect_ssh_with(
                         || e.kind() == std::io::ErrorKind::Interrupted
                         || e.kind() == std::io::ErrorKind::TimedOut
                     {
-                        thread::sleep(Duration::from_millis(15));
+                        thread::sleep(poll_delay(active_poll, activity.lock().elapsed()));
                     } else {
                         eprintln!("[ShellFerry] SSH read error: {}", e);
                         break;
@@ -193,6 +207,7 @@ pub fn connect_ssh_with(
                 match message {
                     PtyMsg::Resize(cols, rows) => resize_channel(&channel_writer, cols, rows),
                     PtyMsg::Data(mut chunk) => {
+                        *activity_writer.lock() = Instant::now();
                         // Coalesce already-queued writes to minimize per-packet overhead during key repeats
                         while let Ok(more) = write_rx.try_recv() {
                             match more {
@@ -357,6 +372,14 @@ pub fn disconnect_ssh(manager: &SessionManager, session_id: &str) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn polling_is_fast_only_right_after_activity() {
+        let fast = Duration::from_millis(1);
+        assert_eq!(poll_delay(Some(fast), Duration::ZERO), fast);
+        assert_eq!(poll_delay(Some(fast), Duration::from_secs(1)).as_millis(), 15);
+        assert_eq!(poll_delay(None, Duration::ZERO).as_millis(), 15);
+    }
 
     #[test]
     fn utf8_split_across_reads_is_reassembled() {
