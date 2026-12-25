@@ -4,9 +4,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use alacritty_terminal::grid::Dimensions as _;
-use alacritty_terminal::index::Point;
-use alacritty_terminal::term::search::Match;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -15,27 +12,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::pane::TerminalPane;
-use super::search::{self, FindOptions, Text};
+use super::search::{self, FindOptions, Matches, Results, Text};
 use crate::common::{jobs, theme};
 
 /// Between searches that only follow new output.
 const FOLLOW_DELAY: Duration = Duration::from_millis(100);
-
-#[derive(Default)]
-pub struct Matches {
-    pub list: Vec<Match>,
-    pub current: usize,
-}
-
-impl Matches {
-    /// `Some(true)` inside the current match, `Some(false)` inside another.
-    pub fn at(&self, point: Point) -> Option<bool> {
-        // Matches do not overlap and are in buffer order.
-        let index = self.list.partition_point(|m| *m.end() < point);
-        let found = self.list.get(index)?;
-        (*found.start() <= point).then_some(index == self.current)
-    }
-}
 
 pub struct Find {
     pub input: Entity<InputState>,
@@ -148,16 +129,15 @@ impl TerminalPane {
             }
             // Locked only while copying; the search runs on the copy.
             let text = Text::new(&emulator.lock().term);
-            let found = search::search(&text, &regex, options.word, stale)?;
-            Some((found, text.history))
+            search::search(&text, &regex, options.word, stale)
         });
         cx.spawn(async move |this, cx| {
             let found = job.await.flatten();
             let _ = this.update(cx, |this, cx| {
                 this.find.running = false;
                 let current = this.find.generation.load(Ordering::Relaxed) == generation;
-                if let Some((found, history)) = found.filter(|_| current && this.find.open) {
-                    this.show_matches(found, history, jump, cx);
+                if let Some(found) = found.filter(|_| current && this.find.open) {
+                    this.show_matches(found, jump, cx);
                 }
                 if let Some(jump) = this.find.queued.take() {
                     this.start_find(jump, cx);
@@ -167,42 +147,19 @@ impl TerminalPane {
         .detach();
     }
 
-    /// `history` is the scrollback size the matches were found at.
-    fn show_matches(
-        &mut self,
-        mut found: Vec<Match>,
-        history: usize,
-        jump: bool,
-        cx: &mut Context<Self>,
-    ) {
+    fn show_matches(&mut self, results: Results, jump: bool, cx: &mut Context<Self>) {
         let Some(emulator) = self.emulator(cx) else {
             return;
         };
         let mut emulator = emulator.lock();
-        // Output since the copy moved the lines up. At the scrollback limit this cannot be seen,
-        // and the search queued by that output corrects it.
-        let moved = emulator.term.history_size() as i32 - history as i32;
-        for m in &mut found {
-            let shift = |p: &Point| Point::new(p.line - moved, p.column);
-            *m = shift(m.start())..=shift(m.end());
-        }
         let matches = &mut self.find.matches;
-        matches.list = found;
-        if jump {
-            let from = emulator
-                .term
-                .selection
-                .as_ref()
-                .and_then(|s| s.to_range(&emulator.term))
-                .map(|range| range.start);
-            matches.current = from
-                .and_then(|from| matches.list.iter().position(|m| *m.start() >= from))
-                .unwrap_or(0);
-            if let Some(found) = matches.list.get(matches.current) {
-                emulator.term.scroll_to_point(*found.start());
-            }
+        matches.replace(results, &emulator.term, jump);
+        if let Some(start) = matches
+            .start(&emulator.term, matches.current)
+            .filter(|_| jump)
+        {
+            emulator.term.scroll_to_point(start);
         }
-        matches.current = matches.current.min(matches.list.len().saturating_sub(1));
         cx.notify();
     }
 
@@ -213,8 +170,11 @@ impl TerminalPane {
         };
         let current = &mut self.find.matches.current;
         *current = (*current as isize + by).rem_euclid(len as isize) as usize;
-        let start = *self.find.matches.list[*current].start();
-        emulator.lock().term.scroll_to_point(start);
+        let current = *current;
+        let mut emulator = emulator.lock();
+        if let Some(start) = self.find.matches.start(&emulator.term, current) {
+            emulator.term.scroll_to_point(start);
+        }
         cx.notify();
     }
 
@@ -232,7 +192,12 @@ impl TerminalPane {
         } else if find.matches.list.is_empty() {
             "0/0".to_string()
         } else {
-            format!("{}/{}", find.matches.current + 1, find.matches.list.len())
+            let more = if find.matches.limited { "+" } else { "" };
+            format!(
+                "{}/{}{more}",
+                find.matches.current + 1,
+                find.matches.list.len()
+            )
         };
         let toggle = |id: &'static str,
                       label: &'static str,
