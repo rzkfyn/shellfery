@@ -66,6 +66,7 @@ pub struct Settings {
     pub theme_picked: bool,
     pub import_offered: bool,
     pub vault_banner_dismissed: bool,
+    pub recovery_banner_dismissed: bool,
     // The SFTP view: the React app keeps these in localStorage.
     /// Width of the local column, 20 to 80.
     pub sftp_split_percent: f32,
@@ -103,6 +104,7 @@ impl Default for Settings {
             theme_picked: false,
             import_offered: false,
             vault_banner_dismissed: false,
+            recovery_banner_dismissed: false,
             sftp_split_percent: 50.,
             sftp_local_tree_percent: 35.,
             sftp_remote_tree_percent: 35.,

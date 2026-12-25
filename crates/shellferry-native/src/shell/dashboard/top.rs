@@ -1,5 +1,5 @@
 //! The head of the dashboard page, and its locked and empty states. The vault, 2FA and passkey
-//! controls open the Security view, which belongs to the security owner.
+//! controls open the security owner's dialogs.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -9,7 +9,8 @@ use gpui_kit::*;
 
 use super::rows::{self, UNCATEGORIZED};
 use super::Dashboard;
-use crate::common::{connections, settings};
+use crate::common::connections;
+use crate::common::settings::{self, Settings};
 use crate::security;
 use crate::shell::widgets::{self, icon};
 use crate::shell::{connection_form, import_export, settings_dialog};
@@ -44,6 +45,8 @@ impl Dashboard {
         let locked = status.is_encrypted && !status.is_unlocked;
         let banner =
             !status.is_encrypted && !settings::get(cx).vault_banner_dismissed && has_secrets;
+        let no_codes = !settings::get(cx).recovery_banner_dismissed
+            && security::read(cx).is_some_and(|s| s.biometric_enabled && !s.totp.has_backup_codes);
 
         let segment =
             |id: &'static str, glyph: IconName, label: &'static str, tip: &'static str| {
@@ -240,7 +243,12 @@ impl Dashboard {
                     ),
             );
 
-        let reminder = banner.then(|| {
+        let reminder = |colour: u32,
+                        glyph: IconName,
+                        title: &'static str,
+                        text: SharedString,
+                        action: Button,
+                        dismiss: fn(&mut Settings)| {
             div()
                 .mb_4()
                 .p_3()
@@ -250,29 +258,22 @@ impl Dashboard {
                 .gap_4()
                 .rounded_lg()
                 .border_1()
-                .border_color(rgb(ui.warning))
+                .border_color(rgb(colour))
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap_3()
-                        .child(
-                            icon(IconName::ShieldAlert)
-                                .size_4()
-                                .text_color(rgb(ui.warning)),
-                        )
+                        .child(icon(glyph).size_4().text_color(rgb(colour)))
                         .child(
                             div()
                                 .child(
                                     div()
                                         .font_weight(FontWeight::MEDIUM)
-                                        .text_color(rgb(ui.warning))
-                                        .child("Protect Saved Passwords with Disk Encryption"),
+                                        .text_color(rgb(colour))
+                                        .child(title),
                                 )
-                                .child(widgets::muted(cx).child(
-                                    "You have saved SSH credentials. Set an AES-256 Master \
-                                     Password to encrypt connection profiles at rest.",
-                                )),
+                                .child(widgets::muted(cx).child(text)),
                         ),
                 )
                 .child(
@@ -281,22 +282,46 @@ impl Dashboard {
                         .flex_shrink_0()
                         .items_center()
                         .gap_2()
+                        .child(action.h(px(26.)))
                         .child(
-                            widgets::button("set-master")
-                                .h(px(26.))
-                                .label("Set Master Password")
-                                .on_click(|_, window, cx| security::open_vault(window, cx)),
-                        )
-                        .child(
-                            widgets::icon_button("dismiss-reminder")
+                            widgets::icon_button(title)
                                 .icon(icon(IconName::X))
                                 .accessibility_label("Dismiss reminder")
                                 .tooltip("Dismiss reminder")
-                                .on_click(|_, _, cx| {
-                                    settings::update(cx, |s| s.vault_banner_dismissed = true)
-                                }),
+                                .on_click(move |_, _, cx| settings::update(cx, dismiss)),
                         ),
                 )
+        };
+        let vault_reminder = banner.then(|| {
+            reminder(
+                ui.warning,
+                IconName::ShieldAlert,
+                "Protect Saved Passwords with Disk Encryption",
+                "You have saved SSH credentials. Set an AES-256 Master Password to encrypt \
+                 connection profiles at rest."
+                    .into(),
+                widgets::button("set-master")
+                    .label("Set Master Password")
+                    .on_click(|_, window, cx| security::open_vault(window, cx)),
+                |s| s.vault_banner_dismissed = true,
+            )
+        });
+        let recovery_reminder = no_codes.then(|| {
+            reminder(
+                ui.accent,
+                IconName::KeyRound,
+                "Generate Emergency Recovery Kit",
+                format!(
+                    "{} is enabled without emergency codes. Generate 8 backup codes to prevent \
+                     lockout if your system credentials reset.",
+                    security::BIOMETRIC_NAME
+                )
+                .into(),
+                widgets::button("generate-codes")
+                    .label("Generate Codes")
+                    .on_click(|_, window, cx| security::open_two_factor(window, cx, None)),
+                |s| s.recovery_banner_dismissed = true,
+            )
         });
 
         let errors = div()
@@ -377,7 +402,8 @@ impl Dashboard {
         div()
             .pt_8()
             .child(head)
-            .children(reminder)
+            .children(vault_reminder)
+            .children(recovery_reminder)
             .child(errors)
             .child(search)
             .children(chips)

@@ -143,6 +143,7 @@ impl SettingsDialog {
                 theme_picked: s.theme_picked,
                 import_offered: s.import_offered,
                 vault_banner_dismissed: s.vault_banner_dismissed,
+                recovery_banner_dismissed: s.recovery_banner_dismissed,
                 ..Settings::default()
             }
         });
