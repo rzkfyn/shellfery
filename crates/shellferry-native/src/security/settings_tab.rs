@@ -1,7 +1,6 @@
 //! The "Security" section of Settings (`settings/SecurityTab.tsx`), for the shell to mount.
 
 use gpui_kit::component::button::Button;
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Sizable as _, WindowExt as _};
 use gpui_kit::*;
 
@@ -9,7 +8,7 @@ use super::guard::{self, Security};
 use super::two_factor;
 use super::vault_dialog;
 use super::widgets::{self, BIOMETRIC_NAME};
-use crate::common::{connections, settings, theme};
+use crate::common::{connections, theme};
 
 /// The shell owns the bug report form; it opens it on this event.
 pub struct ReportIssue;
@@ -41,7 +40,6 @@ impl Render for SecuritySettings {
             security.biometric_enabled,
             security.biometric_available,
         );
-        let reports = settings::get(cx).send_crash_reports;
 
         let row = |title: SharedString, state: Div, note: &'static str| {
             div()
@@ -121,21 +119,6 @@ impl Render for SecuritySettings {
                                 .on_click(|_, window, cx| {
                                     window.close_all_dialogs(cx);
                                     window.defer(cx, |window, cx| two_factor::open(window, cx, None));
-                                }),
-                        ),
-                    )
-                    .child(
-                        row(
-                            "Send anonymous crash reports".into(),
-                            div(),
-                            "Helps improve ShellFerry stability by sending sanitized error logs to CrashPulse. No personal data or credentials are ever collected.",
-                        )
-                        .child(
-                            Switch::new("crash-reports")
-                                .checked(reports)
-                                .on_click(|checked, _, cx| {
-                                    let checked = *checked;
-                                    settings::update(cx, |s| s.send_crash_reports = checked);
                                 }),
                         ),
                     )

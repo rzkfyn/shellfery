@@ -60,12 +60,9 @@ pub fn input(state: &Entity<InputState>, cx: &App) -> Input {
         .bg(rgb(ui(cx).app))
 }
 
-/// The muted "Off" or "On" beside a security control.
-pub fn on_off(on: bool, cx: &App) -> Div {
-    muted(cx)
-        .text_size(px(11.))
-        .font_family(MONO)
-        .child(if on { "On" } else { "Off" })
+/// The muted "Off" beside a security control that is not set up; a dot marks one that is.
+pub fn off_mark(cx: &App) -> Div {
+    muted(cx).text_size(px(11.)).font_family(MONO).child("Off")
 }
 
 /// Opens `view` as a dialog. `enter` is what Enter does when no focused control takes it. A dialog

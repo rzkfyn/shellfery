@@ -58,7 +58,6 @@ pub struct Settings {
     pub file_double_click_action: DoubleClickAction,
     pub file_editor_type: FileEditor,
     pub custom_editor_command: String,
-    pub send_crash_reports: bool,
     // The React app keeps these two outside its settings object.
     pub terminal_theme: String,
     /// Width of the terminal in split view, 20 to 80.
@@ -99,7 +98,6 @@ impl Default for Settings {
             file_double_click_action: DoubleClickAction::Transfer,
             file_editor_type: FileEditor::Builtin,
             custom_editor_command: String::new(),
-            send_crash_reports: true,
             terminal_theme: "midnight".into(),
             terminal_split_percent: 50.,
             theme_picked: false,

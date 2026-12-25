@@ -47,9 +47,9 @@ impl Dashboard {
 
         let segment =
             |id: &'static str, glyph: IconName, label: &'static str, tip: &'static str| {
-                Button::new(id)
+                widgets::button(id)
                     .ghost()
-                    .small()
+                    .h(px(28.))
                     .icon(icon(glyph))
                     .label(label)
                     .tooltip(tip)
@@ -70,9 +70,9 @@ impl Dashboard {
                       label: &'static str,
                       on: bool,
                       tip: SharedString| {
-            Button::new(id)
+            widgets::button(id)
                 .ghost()
-                .small()
+                .h(px(28.))
                 .icon(icon(glyph).text_color(rgb(if on { ui.text_dim } else { ui.text_muted })))
                 .label(label)
                 .tooltip(tip)
@@ -80,7 +80,7 @@ impl Dashboard {
                     if on {
                         b.child(div().size_1p5().rounded_full().bg(rgb(ui.success)))
                     } else {
-                        b.child(widgets::muted(cx).child("Off"))
+                        b.child(widgets::off_mark(cx))
                     }
                 })
         };
@@ -138,13 +138,13 @@ impl Dashboard {
                         "vault",
                         IconName::Shield,
                         "Vault",
-                        "Master Password Vault (open Security)",
+                        "Master Password Vault",
                     ))
                     .map(|d| {
                         if status.is_encrypted {
                             d.child(div().mr_2().size_1p5().rounded_full().bg(rgb(vault_dot)))
                         } else {
-                            d.child(widgets::on_off(false, cx).mr_2())
+                            d.child(widgets::off_mark(cx).mr_2())
                         }
                     }),
             )

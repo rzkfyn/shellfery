@@ -2,7 +2,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -131,14 +131,14 @@ impl Form {
                     div()
                         .flex()
                         .gap_2()
-                        .child(div().flex_1().child(Input::new(&entry.inputs[0]).small()))
+                        .child(div().flex_1().child(widgets::input(&entry.inputs[0], cx)))
                         .child(remove),
                 )
                 .child(
                     div().flex().gap_2().children(
                         entry.inputs[1..]
                             .iter()
-                            .map(|input| div().flex_1().child(Input::new(input).small())),
+                            .map(|input| div().flex_1().child(widgets::input(input, cx))),
                     ),
                 )
         });
