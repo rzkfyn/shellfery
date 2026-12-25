@@ -6,7 +6,6 @@ mod lock;
 mod monitor;
 mod remote;
 // Opened by screens the shell owner builds, so nothing here calls them yet.
-#[allow(dead_code)]
 mod modal;
 #[allow(dead_code)]
 mod onboarding;
@@ -16,7 +15,6 @@ mod settings_tab;
 mod two_factor;
 #[allow(dead_code)]
 mod vault_dialog;
-#[allow(dead_code)]
 mod widgets;
 
 pub use audit::SecurityPanel;

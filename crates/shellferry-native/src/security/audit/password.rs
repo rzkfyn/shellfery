@@ -80,7 +80,7 @@ impl Render for Password {
             .child("The password is sent to sudo on this connection only and is not saved.")
             .children(
                 self.wrong
-                    .then(|| widgets::error_box("sudo did not accept that password.")),
+                    .then(|| widgets::error_box("sudo did not accept that. The password is wrong, or this account may not use sudo.")),
             )
             .child(Input::new(&self.input).aria_label("sudo password"))
             .child(
@@ -92,7 +92,10 @@ impl Render for Password {
                         Button::new("password-cancel")
                             .small()
                             .label("Cancel")
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.reply = None;
+                                window.close_dialog(cx);
+                            })),
                     )
                     .child(
                         Button::new("password-ok")

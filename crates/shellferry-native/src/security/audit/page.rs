@@ -227,6 +227,7 @@ impl SecurityPanel {
     ) -> Div {
         let open = self.open.contains(&key);
         let toggled = key.clone();
+        let fill_id = format!("fill-{key}");
         let head = theme::focusable(div().id(SharedString::from(key)))
             .flex()
             .items_center()
@@ -276,7 +277,7 @@ impl SecurityPanel {
                         .gap_2()
                         .child(evidence(&command, cx).flex_1().min_w_0())
                         .child(
-                            Button::new(SharedString::from(format!("fill-{}", finding.title)))
+                            Button::new(SharedString::from(fill_id))
                                 .small()
                                 .label("Fill terminal")
                                 .tooltip("Types the command. Press Enter yourself to run it.")
