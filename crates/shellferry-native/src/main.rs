@@ -10,7 +10,7 @@ use gpui_kit::*;
 use shellferry_core::paths;
 
 use common::layout::Layout;
-use common::{events, settings, single_instance, state, theme};
+use common::{connections, events, settings, single_instance, state, theme};
 
 /// Never the Tauri app's identifier: the two must not share files or keyring entries.
 const IDENTIFIER: &str = "io.github.rzkfyn.shellferry.native";
@@ -32,7 +32,7 @@ fn main() {
     };
 
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             cx.set_app_identity(IDENTIFIER, "ShellFerry Native");
@@ -40,6 +40,7 @@ fn main() {
             theme::apply(cx);
             state::init(cx);
             events::init(cx);
+            connections::init(cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();

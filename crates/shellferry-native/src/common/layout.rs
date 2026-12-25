@@ -1,7 +1,10 @@
 //! The window: header, main area, side panel, rail, status bar. Each region is a view owned by
 //! one feature folder, so this file rarely changes.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::resizable::resize_handle;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -16,7 +19,9 @@ use crate::terminal::{HistoryPanel, TerminalPane};
 const HEADER_HEIGHT: f32 = 38.;
 const STATUS_HEIGHT: f32 = 26.;
 const RAIL_WIDTH: f32 = 64.;
-const PANEL_WIDTH: f32 = 320.;
+const PANEL_WIDTH: f32 = 268.;
+/// Narrower windows lay the side panel over the workspace.
+const OVERLAY_BELOW: f32 = 1080.;
 
 #[derive(Clone)]
 struct SplitDrag;
@@ -105,7 +110,31 @@ impl Layout {
         }
     }
 
-    fn rail(&self, open: Option<Panel>, cx: &mut Context<Self>) -> Div {
+    fn side_panel(&self, panel: Panel, overlay: bool, cx: &App) -> Div {
+        let ui = theme::current(cx).ui;
+        let frame = div()
+            .w(px(PANEL_WIDTH))
+            .h_full()
+            .overflow_hidden()
+            .bg(rgb(ui.surface_subtle))
+            .border_l_1()
+            .border_color(rgb(ui.line))
+            .map(|d| {
+                if overlay {
+                    d.absolute().top_0().right_0().occlude().shadow_lg()
+                } else {
+                    d.flex_shrink_0()
+                }
+            });
+        match panel {
+            Panel::Monitor => frame.child(self.monitor.clone()),
+            Panel::History => frame.child(self.history.clone()),
+            // Full width, not a side panel; `render` places it.
+            Panel::Security => frame,
+        }
+    }
+
+    fn rail(&self, open: Option<Panel>, badge: u32, cx: &mut Context<Self>) -> Div {
         let ui = theme::current(cx).ui;
         div()
             .flex()
@@ -120,27 +149,57 @@ impl Layout {
             .border_color(rgb(ui.line))
             .children(
                 [
-                    (Panel::Monitor, "Monitor"),
-                    (Panel::History, "History"),
-                    (Panel::Security, "Security"),
+                    (Panel::Monitor, "Monitor", IconName::Activity),
+                    (Panel::History, "History", IconName::RotateCcwClock),
+                    (Panel::Security, "Security", IconName::Shield),
                 ]
-                .map(|(panel, label)| {
+                .map(|(panel, label, icon)| {
                     let selected = open == Some(panel);
-                    div()
-                        .id(label)
+                    let count = if panel == Panel::Security { badge } else { 0 };
+                    theme::focusable(div().id(label))
+                        .relative()
                         .flex()
+                        .flex_col()
+                        .items_center()
                         .justify_center()
-                        .py_2()
-                        .text_size(px(11.))
+                        .gap_1()
+                        .w_full()
+                        .h(px(52.))
+                        .text_size(px(10.))
                         .cursor_pointer()
                         .text_color(rgb(if selected {
                             theme::TEXT
                         } else {
                             theme::TEXT_DIM
                         }))
-                        .when(selected, |d| d.bg(rgb(ui.hover)))
                         .hover(|d| d.bg(rgb(ui.surface)))
+                        .child(Icon::new(icon).size_4())
                         .child(label)
+                        .when(selected, |d| {
+                            d.bg(rgb(ui.hover)).child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .right_0()
+                                    .w(px(2.))
+                                    .bg(rgb(theme::ACCENT)),
+                            )
+                        })
+                        .when(count > 0, |d| {
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .top(px(2.))
+                                    .right(px(8.))
+                                    .px_1()
+                                    .rounded_full()
+                                    .bg(rgb(theme::DANGER))
+                                    .text_color(rgb(ui.app))
+                                    .child(count.to_string()),
+                            )
+                        })
+                        .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
                         .on_click(move |_, _, cx| {
                             state::update(cx, |s| {
                                 s.panel = (s.panel != Some(panel)).then_some(panel);
@@ -152,36 +211,36 @@ impl Layout {
 }
 
 impl Render for Layout {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = theme::current(cx).ui;
         let state = state::read(cx);
         let (connected, view, panel) = (state.active.is_some(), state.view, state.panel);
+        let badge = state.security_badge;
+        let security = panel == Some(Panel::Security);
+        let overlay = window.viewport_size().width < px(OVERLAY_BELOW);
 
-        let main = div().flex().flex_1().min_h_0().w_full();
-        let main = if connected {
-            main.bg(rgb(ui.surface))
+        let content = div().relative().flex().flex_1().min_w_0().h_full();
+        let content = if security {
+            content.child(self.security.clone())
+        } else if connected {
+            content
+                .bg(rgb(ui.surface))
                 .child(self.workspace(view, cx))
-                .when_some(panel, |main, panel| {
-                    main.child(
-                        div()
-                            .flex_shrink_0()
-                            .w(px(PANEL_WIDTH))
-                            .h_full()
-                            .overflow_hidden()
-                            .bg(rgb(ui.surface_subtle))
-                            .border_l_1()
-                            .border_color(rgb(ui.line))
-                            .map(|d| match panel {
-                                Panel::Monitor => d.child(self.monitor.clone()),
-                                Panel::History => d.child(self.history.clone()),
-                                Panel::Security => d.child(self.security.clone()),
-                            }),
-                    )
+                .when_some(panel, |content, panel| {
+                    content.child(self.side_panel(panel, overlay, cx))
                 })
-                .child(self.rail(panel, cx))
         } else {
-            main.child(self.dashboard.clone())
+            content.child(self.dashboard.clone())
         };
+        let main = div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(content)
+            .when(connected || security, |main| {
+                main.child(self.rail(panel, badge, cx))
+            });
 
         div()
             .relative()

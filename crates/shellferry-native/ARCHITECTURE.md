@@ -13,14 +13,41 @@ The same screens as the Tauri app, drawn with GPUI. Both use `../shellferry-core
 | `common/` | state, settings, theme, jobs, events, window layout | shared: change only when a feature cannot work without it |
 
 Keep those names and their `new(window, cx)`; replace the bodies, split into files as you like.
-Add dependencies only when needed: `Cargo.toml` and `Cargo.lock` are the one place owners collide.
+Add dependencies only when needed, and list every `Cargo.toml` addition in your report:
+`Cargo.toml` and `Cargo.lock` are the one place owners collide. Icons come from the full Lucide
+set (`gpui_kit::assets::IconName`).
 
 ## State
 
 `state::read(cx)` / `state::update(cx, |s| ..)`: sessions, active session, view mode, side panel.
 A view that draws them observes: `cx.observe(&state::entity(cx), |_, _, cx| cx.notify())`.
-Open or close a side panel by setting `s.panel`. Connect and reconnect with `state::connect`,
+Open or close a panel by setting `s.panel`. Connect and reconnect with `state::connect`,
 close with `state::disconnect`. `state::core(cx)` gives the `SessionManager` and `VaultState`.
+
+## Saved connections
+
+`connections::read(cx)` holds the list, loading, error and vault status; observe
+`connections::entity(cx)`. `load`, `save`, `remove`, `duplicate`, `unlock`, `lock`, `status` run
+on one writer thread. To edit a profile, clone it from `read(cx)`, change it and `save` at once;
+open sessions of that profile (`Session::saved_id`, set by `Session::from_saved`) follow. After
+changing the vault yourself (inside `jobs::locked`), call `connections::load`.
+
+## Reconnect
+
+A dropped session retries five times (1, 2, 4, 8, 16 s), writing notices to its terminal.
+`state::reconnect(id, cx)` is the Reconnect button; `state::disconnect` cancels. To restore
+something after a reconnect (the SFTP folder), watch the status return to `Connected`.
+
+## Security view, rail and side panels
+
+`Panel::Security` fills the main area and the header shows a closable tab. Monitor and History are
+268 px side panels that overlay the workspace below 1080 px. `AppState::security_badge` puts a
+count on the rail. `LockScreen` must take focus and trap Tab, or keys still reach what it covers.
+
+## Keyboard focus
+
+gpui-kit's `Button` is focusable and draws its ring by itself. For a clickable `div`, wrap it:
+`theme::focusable(div().id(..)).on_click(..)`.
 
 ## Background job
 

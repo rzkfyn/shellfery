@@ -168,6 +168,16 @@ pub fn set(id: &str, cx: &mut App) {
     apply(cx);
 }
 
+/// Makes a clickable div reachable by Tab (Enter or Space then clicks it), with a ring when
+/// focused from the keyboard. gpui-kit's `Button` already does this.
+pub fn focusable<E: InteractiveElement + Styled>(element: E) -> E {
+    element
+        .tab_index(0)
+        .border_1()
+        .border_color(transparent_black())
+        .focus_visible(|style| style.border_color(rgb(ACCENT)))
+}
+
 /// Pushes the active preset into gpui-component, so its widgets match.
 pub fn apply(cx: &mut App) {
     if !cx.theme().mode.is_dark() {

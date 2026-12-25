@@ -2,14 +2,20 @@
 //! themes and first-launch theme picker).
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::Sizable as _;
+use gpui_kit::component::{IconName, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use shellferry_core::models::{AuthType, SessionConfig};
 
 use crate::common::settings::{self, ViewMode};
-use crate::common::state::{self, Session, Status};
+use crate::common::state::{self, AppState, Panel, Session, Status};
 use crate::common::theme;
+
+fn close_security(state: &mut AppState) {
+    if state.panel == Some(Panel::Security) {
+        state.panel = None;
+    }
+}
 
 pub struct Header {}
 
@@ -25,6 +31,7 @@ impl Render for Header {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = state::read(cx);
         let (connected, view) = (state.active.is_some(), state.view);
+        let security = state.panel == Some(Panel::Security);
         div()
             .flex()
             .items_center()
@@ -36,8 +43,25 @@ impl Render for Header {
                     .ghost()
                     .small()
                     .label("ShellFerry")
-                    .on_click(|_, _, cx| state::update(cx, |s| s.active = None)),
+                    .on_click(|_, _, cx| {
+                        state::update(cx, |s| {
+                            close_security(s);
+                            s.active = None;
+                        })
+                    }),
             )
+            .when(security, |header| {
+                header.child(
+                    div().flex().items_center().gap_1().child("Security").child(
+                        Button::new("close-security")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Close)
+                            .tooltip("Close Security")
+                            .on_click(|_, _, cx| state::update(cx, close_security)),
+                    ),
+                )
+            })
             .when(connected, |header| {
                 header.child(
                     div().flex().gap_1().children(
@@ -50,8 +74,13 @@ impl Render for Header {
                             Button::new(label)
                                 .small()
                                 .label(label)
-                                .when(view == mode, |b| b.primary())
-                                .on_click(move |_, _, cx| state::update(cx, |s| s.view = mode))
+                                .when(view == mode && !security, |b| b.primary())
+                                .on_click(move |_, _, cx| {
+                                    state::update(cx, |s| {
+                                        close_security(s);
+                                        s.view = mode;
+                                    })
+                                })
                         }),
                     ),
                 )
@@ -79,8 +108,7 @@ impl Render for StatusBar {
             .text_size(px(11.))
             .text_color(rgb(theme::TEXT_DIM))
             .child(
-                div()
-                    .id("theme")
+                theme::focusable(div().id("theme"))
                     .cursor_pointer()
                     .child(current.name)
                     .on_click(|_, _, cx| {

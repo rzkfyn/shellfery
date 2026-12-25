@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod bus;
+pub mod connections;
 pub mod events;
 pub mod jobs;
 pub mod layout;

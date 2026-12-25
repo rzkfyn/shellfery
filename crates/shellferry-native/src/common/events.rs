@@ -9,13 +9,13 @@ use shellferry_core::events::{Event, EventSink};
 use shellferry_core::models::TransferProgress;
 
 use super::bus::Bus;
-use super::state::{self, Status};
+use super::state;
 
 #[derive(Clone, Debug)]
 pub enum AppEvent {
     /// The session's output handler took new data since the last `output_drawn`.
     Output(String),
-    /// The connection dropped; the session is already marked disconnected.
+    /// The connection dropped; a reconnect is already scheduled.
     Closed(String),
     Transfer(TransferProgress),
 }
@@ -53,7 +53,7 @@ pub fn init(cx: &mut App) {
         for event in bus.recv().await {
             cx.update(|cx| {
                 if let AppEvent::Closed(id) = &event {
-                    state::set_status(id, Status::Disconnected, cx);
+                    state::connection_lost(id, cx);
                 }
                 hub.update(cx, |_, cx| cx.emit(event));
             });
@@ -88,6 +88,14 @@ pub fn hub(cx: &App) -> Entity<Hub> {
 /// The sink to hand to any core call that reports events.
 pub fn sink(cx: &App) -> EventSink {
     hub(cx).read(cx).sink.clone()
+}
+
+/// Puts a message of the app's own into a session's terminal, through the same handler.
+pub fn write(session_id: &str, text: String, cx: &App) {
+    sink(cx)(Event::SshData {
+        session_id: session_id.to_string(),
+        data: text,
+    });
 }
 
 /// Sends a session's output to `output`, replacing any earlier handler. Do this before
