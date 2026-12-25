@@ -46,7 +46,11 @@ pub struct Tree {
 impl EventEmitter<Open> for Tree {}
 
 fn trim(path: &str) -> &str {
-    path.trim_end_matches(['/', '\\'])
+    if path.starts_with('/') {
+        path.trim_end_matches('/')
+    } else {
+        path.trim_end_matches(['/', '\\'])
+    }
 }
 
 /// The drive of a Windows path, else "/".

@@ -3,6 +3,7 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::names::remote_path as posix;
 use super::transfer::{
     copy_with_progress, extract_filename, spawn_transfer, Emit, Failures, CANCELLED,
 };
@@ -87,6 +88,13 @@ fn upload_dir_recursive(
         let entry_path = entry.path();
         let child_name = entry.file_name().to_string_lossy().to_string();
         let remote_child = format!("{}/{}", remote_dir.trim_end_matches('/'), child_name);
+        let remote_child = match posix(&remote_child) {
+            Ok(path) => path,
+            Err(e) => {
+                failures.add(e);
+                continue;
+            }
+        };
 
         if file_type.is_dir() {
             upload_dir_recursive(
@@ -126,7 +134,7 @@ pub fn upload_sftp_file(
 ) -> Result<(), String> {
     let validated_local = local_fs::validate_local_path(local_path, PathAccessMode::Read)?;
     let local_path_buf = validated_local.to_string_lossy().to_string();
-    let remote_path_buf = remote_path.replace('\\', "/");
+    let remote_path_buf = posix(remote_path)?;
     let id = transfer_id.to_string();
 
     spawn_transfer(

@@ -7,6 +7,7 @@ use gpui_kit::component::resizable::resize_handle;
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use shellferry_core::storage::ConnectionBookmark;
 
 use super::pane::Load;
 use super::view::icon_button;
@@ -172,6 +173,24 @@ impl FilesPane {
     }
 }
 
+/// The line under the name, and the tooltip.
+fn bookmark_text(bookmark: &ConnectionBookmark) -> (String, String) {
+    let (local, remote) = (&bookmark.local_path, &bookmark.remote_path);
+    let or_na = |path: &Option<String>| path.clone().unwrap_or_else(|| "N/A".into());
+    let line = match (local, remote) {
+        (Some(l), Some(r)) => format!("{l} ↔ {r}"),
+        (None, Some(r)) => format!("Remote: {r}"),
+        (l, None) => format!("Local: {}", or_na(l)),
+    };
+    let tooltip = format!(
+        "{}\nLocal: {}\nRemote: {}",
+        bookmark.name,
+        or_na(local),
+        or_na(remote)
+    );
+    (line, tooltip)
+}
+
 fn bookmark_list(view: WeakEntity<FilesPane>, cx: &App) -> Div {
     let ui = theme::current(cx).ui;
     let session = state::read(cx).active_session();
@@ -180,15 +199,7 @@ fn bookmark_list(view: WeakEntity<FilesPane>, cx: &App) -> Div {
     let current = view.clone();
     let empty = bookmarks.is_empty();
     let rows = bookmarks.into_iter().enumerate().map(|(i, bookmark)| {
-        let label = match (&bookmark.local_path, &bookmark.remote_path) {
-            (Some(l), Some(r)) => format!("{}: {l} ↔ {r}", bookmark.name),
-            (None, Some(r)) => format!("{}: Remote: {r}", bookmark.name),
-            (l, None) => format!(
-                "{}: Local: {}",
-                bookmark.name,
-                l.as_deref().unwrap_or("N/A")
-            ),
-        };
+        let (paths, label) = bookmark_text(&bookmark);
         let (open, remove) = (view.clone(), view.clone());
         let id = bookmark.id.clone();
         let name = bookmark.name.clone();
@@ -201,8 +212,28 @@ fn bookmark_list(view: WeakEntity<FilesPane>, cx: &App) -> Div {
                     Button::new(("bookmark", i))
                         .ghost()
                         .w_full()
-                        .label(name)
+                        .h_auto()
+                        .py_1()
+                        .justify_start()
+                        .accessibility_label(name.clone())
                         .tooltip(label)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .items_start()
+                                .w_full()
+                                .min_w_0()
+                                .child(div().max_w_full().truncate().child(name))
+                                .child(
+                                    div()
+                                        .max_w_full()
+                                        .truncate()
+                                        .font_family("monospace")
+                                        .text_color(rgb(ui.text_muted))
+                                        .child(paths),
+                                ),
+                        )
                         .on_click(move |_, window, cx| {
                             let _ = open.update(cx, |this, cx| {
                                 if let Some(path) = bookmark.local_path.clone() {

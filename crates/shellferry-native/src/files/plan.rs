@@ -62,6 +62,13 @@ impl FilesPane {
                     "" => "file".to_string(),
                     name => name.to_string(),
                 };
+                // A download must not rename, or leave the folder.
+                if !upload {
+                    if let Err(error) = sftp::check_local_name(&name, cfg!(windows)) {
+                        failed.push(format!("{name} ({error})"));
+                        continue;
+                    }
+                }
                 let mut dest = if upload {
                     paths::join_remote(&folder, &name)
                 } else {

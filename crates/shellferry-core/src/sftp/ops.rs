@@ -5,33 +5,15 @@ use std::path::Path;
 
 use ssh2::{FileStat, OpenFlags, OpenType};
 
+use super::names::{self, remote_path};
 use crate::session::SessionManager;
 
 fn remove_remote_dir_recursive(sftp: &ssh2::Sftp, remote_dir: &str) -> Result<(), String> {
-    let path = Path::new(remote_dir);
-    let entries = sftp
-        .readdir(path)
+    let entries = names::read_dir(sftp, remote_dir)
         .map_err(|e| format!("Failed to read remote directory '{}': {}", remote_dir, e))?;
 
-    for (child_path, stat) in entries {
-        let name = child_path
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_default();
-        if name == "." || name == ".." {
-            continue;
-        }
-
-        // On Windows a backslash inside a remote name would become a separator below and
-        // delete something else.
-        let raw = child_path.to_string_lossy();
-        let raw_name = raw.strip_prefix(remote_dir).unwrap_or(&name);
-        let raw_name = raw_name.strip_prefix(['/', '\\']).unwrap_or(raw_name);
-        if cfg!(windows) && raw_name.contains('\\') {
-            return Err(format!("Cannot safely delete '{}': name contains a backslash", raw));
-        }
-
-        let child_str = raw.replace('\\', "/");
+    for (name, stat) in entries {
+        let child_str = remote_path(&names::child(remote_dir, &name)?)?;
         if stat.is_dir() {
             remove_remote_dir_recursive(sftp, &child_str)?;
         } else {
@@ -40,7 +22,7 @@ fn remove_remote_dir_recursive(sftp: &ssh2::Sftp, remote_dir: &str) -> Result<()
         }
     }
 
-    sftp.rmdir(path)
+    sftp.rmdir(Path::new(remote_dir))
         .map_err(|e| format!("Failed to delete remote directory '{}': {}", remote_dir, e))?;
     Ok(())
 }
@@ -60,8 +42,8 @@ pub fn rename_sftp_path(
         .ok_or_else(|| "SFTP subsystem is not available".to_string())?;
     let sftp = sftp_arc.lock();
 
-    let clean_old = old_path.replace('\\', "/");
-    let clean_new = new_path.replace('\\', "/");
+    let clean_old = remote_path(old_path)?;
+    let clean_new = remote_path(new_path)?;
     sftp.rename(Path::new(&clean_old), Path::new(&clean_new), None)
         .map_err(|e| format!("Failed to rename '{}' to '{}': {}", clean_old, clean_new, e))
 }
@@ -81,7 +63,7 @@ pub fn remove_sftp_path(
         .ok_or_else(|| "SFTP subsystem is not available".to_string())?;
     let sftp = sftp_arc.lock();
 
-    let clean = path.replace('\\', "/");
+    let clean = remote_path(path)?;
     if is_dir {
         remove_remote_dir_recursive(&sftp, &clean)
     } else {
@@ -104,7 +86,7 @@ pub fn mkdir_sftp(
         .ok_or_else(|| "SFTP subsystem is not available".to_string())?;
     let sftp = sftp_arc.lock();
 
-    let clean = path.replace('\\', "/");
+    let clean = remote_path(path)?;
     sftp.mkdir(Path::new(&clean), 0o755)
         .map_err(|e| format!("Failed to create remote directory '{}': {}", clean, e))
 }
@@ -123,7 +105,7 @@ pub fn touch_sftp(
         .ok_or_else(|| "SFTP subsystem is not available".to_string())?;
     let sftp = sftp_arc.lock();
 
-    let clean = path.replace('\\', "/");
+    let clean = remote_path(path)?;
     let target = Path::new(&clean);
     // EXCLUSIVE: "new file" must never truncate an existing one.
     let _file = sftp
@@ -153,7 +135,7 @@ pub fn chmod_sftp(
         .ok_or_else(|| "SFTP subsystem is not available".to_string())?;
     let sftp = sftp_arc.lock();
 
-    let clean = path.replace('\\', "/");
+    let clean = remote_path(path)?;
     let stat = FileStat {
         size: None,
         uid: None,
@@ -181,7 +163,7 @@ pub fn read_sftp_text_file(
         .ok_or_else(|| "SFTP subsystem is not available".to_string())?;
     let sftp = sftp_arc.lock();
 
-    let clean = path.replace('\\', "/");
+    let clean = remote_path(path)?;
     let mut remote_file = sftp
         .open(Path::new(&clean))
         .map_err(|e| format!("Failed to open remote file '{}': {}", clean, e))?;
@@ -248,7 +230,7 @@ pub(super) fn write_sftp_file(
         .ok_or_else(|| "SFTP subsystem is not available".to_string())?;
     let sftp = sftp_arc.lock();
 
-    let clean = path.replace('\\', "/");
+    let clean = remote_path(path)?;
     let mut remote_file = sftp
         .create(Path::new(&clean))
         .map_err(|e| format!("Failed to open remote file for writing '{}': {}", clean, e))?;
