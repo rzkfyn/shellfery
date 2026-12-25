@@ -84,7 +84,7 @@ jobs:
           sleep 20
           cat start.log
           kill -0 $pid
-          ! grep -q panicked start.log
+          if grep -q panicked start.log; then exit 1; fi
           kill $pid || true
 
       - name: Read the version
