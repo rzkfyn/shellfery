@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn test_empty_known_list_no_preference() {
-        let content = "43.129.54.11 ssh-rsa AAAA... OpenTerm\n";
+        let content = "192.0.2.10 ssh-rsa AAAA... OpenTerm\n";
         let types = collect_known_key_types_from_str(content, "different.host.com", 22);
         assert!(types.is_empty());
     }
@@ -323,22 +323,22 @@ mod tests {
     fn test_collect_known_key_types_formats() {
         let content = r#"
 # Comment line
-43.129.54.11 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... OpenTerm host key
-[43.129.54.11]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5... non-standard port
+192.0.2.10 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC... OpenTerm host key
+[192.0.2.10]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5... non-standard port
 |1|hashed123|salt456 ssh-rsa HASHED_KEY...
 host1.com,host2.com ecdsa-sha2-nistp256 AAAAE2VjZHNh... multi-host
 @cert-authority cert-host ssh-rsa CERT_KEY... marker
 "#;
         assert_eq!(
-            collect_known_key_types_from_str(content, "43.129.54.11", 22),
+            collect_known_key_types_from_str(content, "192.0.2.10", 22),
             vec!["ssh-rsa"]
         );
         assert_eq!(
-            collect_known_key_types_from_str(content, "43.129.54.11", 2222),
+            collect_known_key_types_from_str(content, "192.0.2.10", 2222),
             vec!["ssh-ed25519"]
         );
         assert_eq!(
-            collect_known_key_types_from_str(content, "43.129.54.11", 8080),
+            collect_known_key_types_from_str(content, "192.0.2.10", 8080),
             Vec::<String>::new()
         );
         assert_eq!(
