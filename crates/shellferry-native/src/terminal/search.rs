@@ -302,6 +302,10 @@ mod tests {
         let at = |line, column| Point::new(Line(line), Column(column));
         assert_eq!(*found.list[0].range.start(), at(2, 40));
         assert_eq!(*found.list[999].range.start(), at(14, 79));
+        // A new query starts at the newest.
+        let mut matches = Matches::default();
+        matches.replace(found, &emulator.term, true);
+        assert_eq!(matches.current, 999);
     }
 
     #[test]
