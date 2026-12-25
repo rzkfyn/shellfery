@@ -10,8 +10,8 @@ use alacritty_terminal::term::{point_to_viewport, Term};
 use alacritty_terminal::vte::ansi::{Color, CursorShape};
 
 use super::colors;
-use super::find::Matches;
 use super::links::Link;
+use super::search::Matches;
 use crate::common::theme::TerminalColors;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -89,6 +89,7 @@ pub fn snapshot<T: EventListener>(
         ..Default::default()
     };
     let mut selection = Vec::new();
+    let found = matches.map(|m| m.on_screen(term)).unwrap_or_default();
     let mut cursor_width = 1;
 
     for indexed in content.display_iter {
@@ -122,7 +123,10 @@ pub fn snapshot<T: EventListener>(
         if bg != theme.background {
             push_quad(&mut snap.backgrounds, row, col..col + width, bg << 8 | 0xff);
         }
-        if let Some(active) = matches.and_then(|m| m.at(indexed.point)) {
+        // Matches do not overlap and are in buffer order.
+        let next = found.partition_point(|(m, _)| *m.end() < indexed.point);
+        let hit = found.get(next).filter(|(m, _)| *m.start() <= indexed.point);
+        if let Some(&(_, active)) = hit {
             // Translucent, so the text stays readable on light and dark themes.
             let colour = if active {
                 theme.ansi[3] << 8 | 0x80
