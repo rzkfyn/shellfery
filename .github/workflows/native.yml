@@ -1,0 +1,92 @@
+name: Native
+
+on:
+  push:
+    branches:
+      - 'DarkTama/gpui-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            binary: shellferry-native.exe
+          - platform: ubuntu-22.04
+            binary: shellferry-native
+          - platform: macos-latest
+            binary: shellferry-native
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config clang cmake libssl-dev libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libasound2-dev libzstd-dev
+
+      - uses: dtolnay/rust-toolchain@1.101.0
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates/shellferry-core
+            crates/shellferry-native
+
+      - name: Test core
+        working-directory: crates/shellferry-core
+        run: cargo test --locked
+
+      - name: Test native
+        working-directory: crates/shellferry-native
+        run: cargo test --locked
+
+      - name: Build native (release)
+        working-directory: crates/shellferry-native
+        run: cargo build --release --locked
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shellferry-native-${{ matrix.platform }}
+          path: crates/shellferry-native/target/release/${{ matrix.binary }}
+          if-no-files-found: error
+
+  tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [windows-latest, ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # tauri::generate_context! needs the folder; the frontend itself is not built here.
+      - name: Placeholder frontend
+        shell: bash
+        run: mkdir -p dist
+
+      - name: Check
+        working-directory: src-tauri
+        run: cargo check --locked --all-targets
+
+      - name: Test
+        working-directory: src-tauri
+        run: cargo test --locked
