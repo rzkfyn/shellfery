@@ -14,7 +14,7 @@ mod vault_dialog;
 mod widgets;
 
 pub use audit::SecurityPanel;
-pub use guard::{entity, is_secured, read};
+pub use guard::{entity, is_locked, is_secured, read};
 pub use lock::LockScreen;
 pub use monitor::MonitorPanel;
 pub use onboarding::{open as open_onboarding, Onboarded};
