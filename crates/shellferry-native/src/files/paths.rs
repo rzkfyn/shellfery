@@ -190,9 +190,15 @@ pub fn cache_file(
         .join(local_name(name, cfg!(windows))))
 }
 
-/// The line that moves the terminal to `path`.
-pub fn cd_command(path: &str) -> String {
-    format!("cd -- '{}'\r", path.replace('\'', r"'\''"))
+/// The line that moves the terminal to `path`. `None` for a name with a control character: the
+/// shell's line editor acts on those even inside quotes (a newline or ^C would run the rest).
+pub fn cd_command(path: &str) -> Option<String> {
+    if path.chars().any(char::is_control) {
+        return None;
+    }
+    // `--` does not stop `cd -` from meaning the previous folder.
+    let here = if path.starts_with('-') { "./" } else { "" };
+    Some(format!("cd -- '{here}{}'\r", path.replace('\'', r"'\''")))
 }
 
 #[cfg(test)]
@@ -239,6 +245,17 @@ mod tests {
         assert_eq!(local_name("con.txt", true), "_con.txt");
         assert_eq!(local_name("a:b. ", true), "a_b__");
         assert_eq!(local_name("a:b", false), "a:b");
-        assert_eq!(cd_command("/it's"), "cd -- '/it'\\''s'\r");
+    }
+
+    #[test]
+    fn cd_quotes_the_folder() {
+        let cd = |path| cd_command(path).unwrap();
+        assert_eq!(cd("/it's"), "cd -- '/it'\\''s'\r");
+        assert_eq!(cd("/a b;$(x)`y`"), "cd -- '/a b;$(x)`y`'\r");
+        assert_eq!(cd("-"), "cd -- './-'\r");
+        assert_eq!(cd("-rf"), "cd -- './-rf'\r");
+        for bad in ["/a\nb", "/a\rb", "/a\u{3}b", "/a\tb"] {
+            assert_eq!(cd_command(bad), None);
+        }
     }
 }
