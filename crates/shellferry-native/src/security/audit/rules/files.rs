@@ -78,6 +78,17 @@ pub(super) fn files(out: &mut Out, facts: &Facts) {
             out.info("A packaged file was changed", path, line);
         }
     }
+    for path in facts.all("immutable") {
+        out.fix(
+            true,
+            "A system file is locked against changes",
+            path,
+            "Intruders lock their files so they cannot be removed. Some hardening tools do the same.",
+            "If you did not lock it, check what the file is before unlocking it.",
+            safe_path(path).map(|p| format!("sudo lsattr -d -- '{p}'")),
+            path,
+        );
+    }
     for path in facts.all("webshell") {
         out.fix(
             true,

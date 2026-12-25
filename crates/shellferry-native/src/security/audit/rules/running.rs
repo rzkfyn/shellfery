@@ -167,6 +167,17 @@ pub(super) fn network(out: &mut Out, facts: &Facts, nopasswd_user: Option<&str>)
             open.join("\n"),
         );
     }
+    for line in facts.all("promisc") {
+        out.fix(
+            true,
+            "A network card takes in all traffic",
+            line.split(':').nth(1).unwrap_or(line).trim(),
+            "This mode is how network traffic is sniffed. Capture tools and some virtual machine hosts use it too.",
+            "If you are not capturing packets yourself, find the program that did this.",
+            Some("ip -d link show".into()),
+            line,
+        );
+    }
     for line in facts.all("est") {
         let fields: Vec<&str> = line.split_whitespace().collect();
         let Some((address, port)) = fields.get(3).and_then(|a| split_address(a)) else {

@@ -106,6 +106,20 @@ fn an_open_service_with_passwordless_sudo_is_flagged() {
 }
 
 #[test]
+fn locked_files_and_sniffing_are_flagged() {
+    let report = analyze(
+        &facts(&[
+            "R\timmutable\t/usr/bin/x",
+            "R\tpromisc\t2: eth0: <BROADCAST,PROMISC,UP> mtu 1500",
+        ]),
+        "",
+        None,
+    );
+    assert_eq!(report.fixes.len(), 2);
+    assert!(report.fixes.iter().all(|f| f.intrusion));
+}
+
+#[test]
 fn commands_only_take_harmless_values() {
     assert!(safe_path("/usr/local/bin/a b").is_some());
     for bad in ["relative", "/a'b", "/a;b", "/a\nb", "/$(x)"] {
