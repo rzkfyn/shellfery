@@ -56,7 +56,6 @@ impl Text {
             history: term.history_size(),
         };
         let spacers = Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER;
-        let mut start = 0;
         for line in term.topmost_line().0..=term.bottommost_line().0 {
             copy.rows.push((copy.text.len(), line));
             let mut wraps = false;
@@ -72,10 +71,11 @@ impl Text {
                 copy.text.push(if cell.c == '\t' { ' ' } else { cell.c });
             }
             if !wraps {
-                let kept = start + copy.text[start..].trim_end_matches(' ').len();
+                // Only this row: an earlier row's start must stay inside the text.
+                let row = copy.rows[copy.rows.len() - 1].0;
+                let kept = row + copy.text[row..].trim_end_matches(' ').len();
                 copy.text.truncate(kept);
                 copy.text.push('\n');
-                start = copy.text.len();
             }
         }
         copy
@@ -172,5 +172,12 @@ mod tests {
         let found = search(&text, &regex, false, || false).unwrap();
         let at = |line, column| Point::new(Line(line), Column(column));
         assert_eq!(found, [at(0, 3)..=at(1, 0)]);
+
+        // A wrapped row ending in spaces before a blank last row keeps later rows in place.
+        emulator.feed(b"\x1b[2J\x1b[Hab     \r\nzz");
+        let text = Text::new(&emulator.term);
+        let regex = pattern("zz", FindOptions::default()).unwrap();
+        let found = search(&text, &regex, false, || false).unwrap();
+        assert_eq!(found, [at(2, 0)..=at(2, 1)]);
     }
 }

@@ -52,7 +52,12 @@ impl ScrollbarHandle for Scrollback {
     }
 }
 
-/// Shows only while there is scrollback. `colour` is the terminal's foreground, so it follows
+/// Whether there is anything to scroll.
+pub fn needed(emulator: &Shared) -> bool {
+    emulator.lock().term.history_size() > 0
+}
+
+/// `colour` is the terminal's foreground, so it follows
 /// light and dark themes.
 pub fn scrollbar(
     emulator: Shared,

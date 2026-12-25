@@ -57,7 +57,7 @@ pub fn open_output(session_id: &str, cx: &mut App) -> Output {
         .entry(session_id.to_string())
         .or_insert_with(|| {
             let mut emulator = Emulator::new(manager, session_id, options);
-            let banner = format!("\x1b[38;5;105m[ShellFerry]\x1b[0m Connected to session \x1b[38;5;222m{session_id}\x1b[0m\r\n\r\n");
+            let banner = format!("\x1b[34m[ShellFerry]\x1b[0m Connected to session \x1b[33m{session_id}\x1b[0m\r\n\r\n");
             emulator.feed(banner.as_bytes());
             Terminal {
                 emulator: Arc::new(FairMutex::new(emulator)),
