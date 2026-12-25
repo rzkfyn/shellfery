@@ -130,7 +130,8 @@ impl FilesPane {
     fn render_crumbs(&self, side: Side, cx: &mut Context<Self>) -> impl IntoElement {
         let path = super::paths::slashed(&self.pane(side).path);
         let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-        let drive = parts.first().is_some_and(|p| p.ends_with(':'));
+        // A remote folder may be named "a:"; its path is absolute.
+        let drive = !path.starts_with('/') && parts.first().is_some_and(|p| p.ends_with(':'));
         let home = match side {
             Side::Local => "/",
             Side::Remote => ".",
