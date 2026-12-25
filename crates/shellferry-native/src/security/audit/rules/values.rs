@@ -3,7 +3,7 @@
 use std::net::IpAddr;
 
 /// "1 key", "2 keys".
-pub(super) fn count(n: impl ToString, noun: &str) -> String {
+pub fn count(n: impl ToString, noun: &str) -> String {
     let n = n.to_string();
     let s = if n == "1" { "" } else { "s" };
     format!("{n} {noun}{s}")

@@ -7,7 +7,7 @@ use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::rules::{Finding, Login};
+use super::rules::{count, Finding, Login};
 use super::store::{self, Saved};
 use super::SecurityPanel;
 use crate::common::theme;
@@ -64,7 +64,7 @@ fn evidence(text: &str, cx: &App) -> Div {
     let lines: Vec<&str> = text.lines().collect();
     let mut shown = lines[..lines.len().min(EVIDENCE_LINES)].join("\n");
     if lines.len() > EVIDENCE_LINES {
-        shown += &format!("\n… {} more lines", lines.len() - EVIDENCE_LINES);
+        shown += &format!("\n… {}", count(lines.len() - EVIDENCE_LINES, "more line"));
     }
     div()
         .p_2()

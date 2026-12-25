@@ -14,6 +14,7 @@ use std::net::IpAddr;
 use self::files::{files, services};
 use self::host::{accounts, cron, system};
 use self::running::{network, processes};
+pub use self::values::count;
 use self::values::*;
 
 /// Raw lines of one run: `R`, `X` records from `probe.sh`.

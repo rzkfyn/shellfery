@@ -120,10 +120,14 @@ pub(super) fn files(out: &mut Out, facts: &Facts) {
             out.info(title, count(lines.len(), "file"), lines.join("\n"));
         }
     }
-    if let Some(count) = facts.first("suidskipped").filter(|&n| n != "0") {
+    if let Some(skipped) = facts.first("suidskipped").filter(|&n| n != "0") {
         out.report.unchecked.push((
             "Programs inside containers".into(),
-            format!("{count} SUID files in container storage were counted, not inspected."),
+            format!(
+                "{} in container storage {} counted, not inspected.",
+                count(skipped, "SUID file"),
+                if skipped == "1" { "was" } else { "were" }
+            ),
         ));
     }
 }
