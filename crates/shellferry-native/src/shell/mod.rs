@@ -28,7 +28,7 @@ pub use dashboard::Dashboard;
 pub use header::Header;
 pub use status_bar::StatusBar;
 
-use crate::common::state::{self, AppState, Panel};
+use crate::common::state::{AppState, Panel};
 
 const REPO_URL: &str = "https://github.com/rzkfyn/openterm";
 
@@ -40,15 +40,19 @@ struct Locked(bool);
 impl Global for Locked {}
 
 fn locked(cx: &App) -> bool {
-    cx.try_global::<Locked>().is_some_and(|l| l.0)
+    // Until the app lock has read its settings, the app counts as locked.
+    cx.try_global::<Locked>().is_none_or(|l| l.0)
 }
 
 /// For the app lock (security owner): while locked, no dialog of the shell stays or opens.
-#[allow(dead_code)]
 pub fn set_locked(value: bool, window: &mut Window, cx: &mut App) {
+    let was_locked = locked(cx);
     cx.set_global(Locked(value));
     if value {
         window.close_all_dialogs(cx);
+    } else if was_locked {
+        // Whatever of the first launch is still pending.
+        window.defer(cx, first_launch::run);
     }
 }
 
@@ -56,10 +60,6 @@ fn close_security(state: &mut AppState) {
     if state.panel == Some(Panel::Security) {
         state.panel = None;
     }
-}
-
-fn open_security(cx: &mut App) {
-    state::update(cx, |s| s.panel = Some(Panel::Security));
 }
 
 /// Launch-time work, started by the header because `main.rs` belongs to the skeleton.

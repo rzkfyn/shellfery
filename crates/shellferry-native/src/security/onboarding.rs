@@ -107,7 +107,8 @@ impl Onboarding {
                     Ok(codes) => {
                         view.codes = Some(codes);
                         guard::set_biometric(true, cx);
-                        guard::refresh(cx);
+                        // Not re-read from disk: the read could overtake the write.
+                        guard::update(cx, |s| s.totp.has_backup_codes = true);
                     }
                     Err(e) => view.error = Some(e),
                 }
@@ -157,7 +158,7 @@ impl Onboarding {
                     .flex_1()
                     .min_w_0()
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                    .child(widgets::muted(note)),
+                    .child(widgets::muted(note, cx)),
             )
     }
 
@@ -175,7 +176,7 @@ impl Onboarding {
                             .child("EMERGENCY RECOVERY CODES"),
                     )
                     .child(widgets::status(
-                        theme::SUCCESS,
+                        theme::current(cx).ui.success,
                         format!("{BIOMETRIC_NAME} active"),
                     )),
             )
@@ -221,7 +222,7 @@ impl Render for Onboarding {
         let available = guard::read(cx).is_some_and(|s| s.biometric_available);
         let header = widgets::header(
             "Setup App Protection",
-            widgets::muted("Required before saving credentials to disk"),
+            widgets::muted("Required before saving credentials to disk", cx),
             true,
             cx,
         );
@@ -239,12 +240,12 @@ impl Render for Onboarding {
             .gap_3()
             .child(header)
             .child("ShellFerry requires at least one protection method enabled to securely store passwords and keys on your computer. Choose how you want to unlock:")
-            .children(self.error.clone().map(widgets::error_box))
+            .children(self.error.clone().map(|e| widgets::error_box(e, cx)))
             .child(
                 self.choice(
                     "onboard-biometric",
                     IconName::FingerprintPattern,
-                    if available { theme::SUCCESS } else { theme::TEXT_MUTED },
+                    if available { theme::current(cx).ui.success } else { theme::current(cx).ui.text_muted },
                     format!("{BIOMETRIC_NAME} / Passkey"),
                     biometric_note,
                     cx,
@@ -259,7 +260,7 @@ impl Render for Onboarding {
                 self.choice(
                     "onboard-totp",
                     IconName::Smartphone,
-                    theme::ACCENT,
+                    theme::current(cx).ui.accent,
                     "2FA Authenticator App".into(),
                     "Scan QR code with Google Authenticator, Aegis, or 1Password.".into(),
                     cx,
@@ -276,7 +277,7 @@ impl Render for Onboarding {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(widgets::muted("Just doing a quick test?"))
+                        .child(widgets::muted("Just doing a quick test?", cx))
                         .child(
                             Button::new("onboard-transient")
                                 .link()

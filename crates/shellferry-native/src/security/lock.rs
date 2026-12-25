@@ -5,7 +5,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::Disableable as _;
+use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use shellferry_core::{biometrics, totp};
@@ -137,6 +137,8 @@ impl LockScreen {
             return;
         };
         if gate != self.gate {
+            // Before focus is read: closing a dialog hands focus back to what was behind it.
+            crate::shell::set_locked(gate != Gate::Open, window, cx);
             self.gate = gate;
             self.busy = false;
             self.verifying_biometric = false;
@@ -280,10 +282,10 @@ impl LockScreen {
                     .justify_center()
                     .size(px(56.))
                     .rounded_full()
-                    .bg(rgba(0x6366f11a))
+                    .bg(Hsla::from(rgb(ui.accent)).opacity(0.1))
                     .border_1()
-                    .border_color(rgba(0x6366f133))
-                    .child(widgets::icon(IconName::Lock, theme::ACCENT).size_6()),
+                    .border_color(Hsla::from(rgb(ui.accent)).opacity(0.2))
+                    .child(widgets::icon(IconName::Lock, theme::current(cx).ui.accent).size_6()),
             )
             .child(
                 div()
@@ -291,7 +293,7 @@ impl LockScreen {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("ShellFerry Locked"),
             )
-            .child(widgets::muted(explanation).text_center())
+            .child(widgets::muted(explanation, cx).text_center())
             // Also offered when the recovery-code-less biometric lock is all there is.
             .when(biometric || biometric_only, |card| {
                 card.child(
@@ -308,7 +310,7 @@ impl LockScreen {
                 )
             })
             .when(biometric && code_shown, |card| {
-                card.child(widgets::muted("OR ENTER CODE").text_size(px(11.)))
+                card.child(widgets::muted("OR ENTER CODE", cx).text_size(px(11.)))
             })
             .when(code_shown, |card| {
                 card.child(
@@ -317,7 +319,7 @@ impl LockScreen {
                         .aria_label("Authentication or backup recovery code"),
                 )
             })
-            .children(error.map(|e| widgets::error_box(e).w_full()))
+            .children(error.map(|e| widgets::error_box(e, cx).w_full()))
             .when(code_shown, |card| {
                 card.child(
                     Button::new("lock-unlock")
@@ -352,9 +354,19 @@ fn activity() -> impl IntoElement {
 }
 
 impl Render for LockScreen {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.gate == Gate::Open {
             return div().absolute().child(activity()).into_any_element();
+        }
+        // Opening a dialog redraws the window, so one that arrives late (a failed connect, a
+        // background task) is closed here.
+        if window.has_active_dialog(cx) {
+            cx.defer_in(window, |view, window, cx| {
+                if view.gate != Gate::Open {
+                    window.close_all_dialogs(cx);
+                    view.take_focus(window, cx);
+                }
+            });
         }
         let ui = theme::current(cx).ui;
         let shield = div()
@@ -366,7 +378,7 @@ impl Render for LockScreen {
             .items_center()
             .justify_center()
             .bg(rgb(ui.app))
-            .text_color(rgb(theme::TEXT))
+            .text_color(rgb(theme::current(cx).ui.text))
             .text_size(px(12.));
         let shield = if self.gate == Gate::Checking {
             shield

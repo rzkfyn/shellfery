@@ -18,6 +18,7 @@ use super::connect::config_of;
 use super::widgets::{self, icon};
 use crate::common::connections;
 use crate::common::state::{self, Session};
+use crate::security::{self, Onboarded};
 
 struct Form {
     /// `None` for a new profile.
@@ -204,6 +205,14 @@ impl Form {
         if self.busy || !self.complete(cx) {
             return;
         }
+        // Nothing is written until the app has a lock. Closing the question writes nothing.
+        if !security::is_secured(cx) {
+            let view = cx.entity();
+            security::open_onboarding(false, window, cx, move |_, window, cx| {
+                view.update(cx, |view, cx| view.save(window, cx));
+            });
+            return;
+        }
         self.busy = true;
         self.error = None;
         cx.notify();
@@ -233,6 +242,24 @@ impl Form {
         if self.busy || !self.complete(cx) {
             return;
         }
+        if !security::is_secured(cx) {
+            let view = cx.entity();
+            security::open_onboarding(true, window, cx, move |choice, window, cx| {
+                view.update(cx, |view, cx| match choice {
+                    Onboarded::Secured => view.save_and_connect(window, cx),
+                    Onboarded::ConnectOnly => view.connect(false, window, cx),
+                });
+            });
+            return;
+        }
+        self.connect(true, window, cx);
+    }
+
+    /// Connects with what was typed; `save` stores the profile once that worked.
+    fn connect(&mut self, save: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || !self.complete(cx) {
+            return;
+        }
         self.busy = true;
         self.error = None;
         cx.notify();
@@ -244,14 +271,23 @@ impl Form {
             Some(value(&self.password)),
             Some(value(&self.passphrase)),
         );
-        let session = Session::from_saved(&profile, config);
+        let session = if save {
+            Session::from_saved(&profile, config)
+        } else {
+            // Not tied to a profile, so nothing later writes one for this tab.
+            let mut session = Session::new(config);
+            session.bookmarks = profile.bookmarks.clone();
+            session.quick_commands = profile.quick_commands.clone();
+            session
+        };
         // Kept alive until the outcome, so a closed dialog still saves the profile.
         let keep = cx.entity();
         state::connect(session, window, cx, move |view, outcome, window, cx| {
             let _keep = &keep;
             match outcome {
                 // Only a profile that connects is saved.
-                Ok(()) => view.store(profile, window, cx),
+                Ok(()) if save => view.store(profile, window, cx),
+                Ok(()) => view.close(window, cx),
                 Err(error) => {
                     view.busy = false;
                     view.error = Some(error.into());

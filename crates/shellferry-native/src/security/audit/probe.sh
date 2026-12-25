@@ -104,12 +104,14 @@ main() {
     [ -n "$c" ] && [ -z "$(ps -o pid= -p "$n")" ] && [ -d "$p" ] && r hidden "$n$T$c"
   done
 
+  ip link 2>/dev/null | grep -w PROMISC | cut -c1-200 | each promisc 5
+
   s "Checking startup files"
   [ -s /etc/ld.so.preload ] && r preload "$(tr '\n' ' ' < /etc/ld.so.preload)"
   grep -HsE '^[[:space:]]*alias (sudo|su|ls|ps|netstat|ss|top|cd)=' /root/.bashrc /home/*/.bashrc /etc/bash.bashrc 2>/dev/null | each alias 40
   grep -lsE 'curl |wget |/dev/tcp|base64 -d|nc -e' /root/.bashrc /root/.profile /root/.bash_profile /etc/profile /etc/bash.bashrc /etc/profile.d/* /etc/rc.local /home/*/.bashrc /home/*/.profile /home/*/.bash_profile 2>/dev/null | each loginscript 20
   grep -HsE '^[^#]*pam_exec' /etc/pam.d/* 2>/dev/null | each pam 20
-  find /etc/systemd/system /etc/init.d /etc/rc.local /etc/profile.d /etc/pam.d -type f -newermt '-30 days' 2>/dev/null | sort | each recent 40
+  find /etc/systemd/system /etc/init.d /etc/rc.local /etc/profile.d /etc/pam.d /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/ld.so.conf.d /etc/sudoers.d -type f -newermt '-30 days' 2>/dev/null | sort | each recent 40
 
   [ "$MODE" = full ] || return 0
 
@@ -139,6 +141,7 @@ main() {
     x "SUID files" "No package manager to compare against"
   fi
   find /etc /usr /opt -xdev \( -type f -o -type d \) -perm -0002 ! -perm -1000 2>/dev/null | each worldwritable 20
+  has lsattr && lsattr -a /etc /usr/bin /usr/sbin /bin /sbin 2>/dev/null | awk '$1 ~ /i/ {sub(/^[^ ]+ +/, ""); print}' | sort -u | each immutable 20
   s "Comparing files with their packages"
   if has dpkg; then dpkg --verify 2>/dev/null | grep -vE ' c /etc/|missing' | each pkgmod 40
   elif has rpm; then rpm -Va 2>/dev/null | grep -E '^..5' | grep -vE '^.{9} +c ' | each pkgmod 40

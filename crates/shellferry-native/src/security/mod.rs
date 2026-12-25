@@ -3,31 +3,23 @@
 mod audit;
 mod guard;
 mod lock;
-mod monitor;
-mod remote;
-// Opened by screens the shell owner builds, so nothing here calls them yet.
 mod modal;
-#[allow(dead_code)]
+mod monitor;
 mod onboarding;
-#[allow(dead_code)]
+mod passkey;
+mod remote;
 mod settings_tab;
-#[allow(dead_code)]
 mod two_factor;
-#[allow(dead_code)]
 mod vault_dialog;
 mod widgets;
 
 pub use audit::SecurityPanel;
-// For the shell owner: the dialogs, the Settings section and whether credentials may be saved.
-#[allow(unused_imports)]
-pub use guard::{is_locked, is_secured};
+pub use guard::{entity, is_secured, read};
 pub use lock::LockScreen;
 pub use monitor::MonitorPanel;
-#[allow(unused_imports)]
 pub use onboarding::{open as open_onboarding, Onboarded};
-#[allow(unused_imports)]
+pub use passkey::toggle as toggle_passkey;
 pub use settings_tab::{ReportIssue, SecuritySettings};
-#[allow(unused_imports)]
 pub use two_factor::open as open_two_factor;
-#[allow(unused_imports)]
 pub use vault_dialog::open as open_vault;
+pub use widgets::BIOMETRIC_NAME;
