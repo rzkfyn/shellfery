@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Download, Loader2, RotateCw, AlertTriangle } from 'lucide-react';
 import { useAppUpdateStore } from '../../stores/appUpdateStore';
 import { useSessionStore } from '../../stores/sessionStore';
+import { ConfirmModal } from './ConfirmModal';
 
 interface Props {
   /** Fallback when in-app install fails: open the release page. */
@@ -13,19 +14,39 @@ interface Props {
 export const UpdateInstallButton: React.FC<Props> = ({ onOpenRelease, compact = false }) => {
   const { phase, progress, error, installUpdate, restartApp, reset } = useAppUpdateStore();
   const openSessions = useSessionStore((s) => s.activeSessions.length);
+  const [pendingAction, setPendingAction] = useState<'install' | 'restart' | null>(null);
 
-  const confirmSessions = (action: string) =>
-    openSessions === 0 ||
-    window.confirm(
-      `${action} will close ${openSessions} open session${openSessions === 1 ? '' : 's'}. Continue?`
-    );
+  const runOrConfirm = (action: 'install' | 'restart') => {
+    if (openSessions === 0) {
+      if (action === 'install') installUpdate();
+      else restartApp();
+      return;
+    }
+    setPendingAction(action);
+  };
 
   const base = compact
-    ? 'flex items-center gap-1.5 px-2 py-0.5 text-[10px] transition-colors cursor-pointer'
-    : 'flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer';
+    ? 'flex items-center gap-1.5 px-2 py-0.5 text-[11px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400'
+    : 'flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400';
   const primary = compact
-    ? 'text-indigo-300 hover:text-white hover:bg-[#25263a]'
+    ? 'text-indigo-300 hover:text-white hover:bg-surface-hover'
     : 'text-white bg-indigo-600 hover:bg-indigo-500 shadow-sm shadow-indigo-500/20';
+
+  const confirmDialog = (
+    <ConfirmModal
+      isOpen={pendingAction !== null}
+      title={pendingAction === 'restart' ? 'Restart to Update' : 'Install Update'}
+      message={`${pendingAction === 'restart' ? 'Restarting' : 'Installing the update'} will close ${openSessions} open session${openSessions === 1 ? '' : 's'}. Continue?`}
+      confirmLabel={pendingAction === 'restart' ? 'Restart Now' : 'Install Now'}
+      onConfirm={() => {
+        const act = pendingAction;
+        setPendingAction(null);
+        if (act === 'install') installUpdate();
+        else if (act === 'restart') restartApp();
+      }}
+      onClose={() => setPendingAction(null)}
+    />
+  );
 
   if (phase === 'checking' || phase === 'downloading') {
     const pct = progress === null ? null : Math.round(progress * 100);
@@ -39,15 +60,18 @@ export const UpdateInstallButton: React.FC<Props> = ({ onOpenRelease, compact = 
 
   if (phase === 'ready') {
     return (
-      <button
-        type="button"
-        onClick={() => confirmSessions('Restarting') && restartApp()}
-        className={`${base} ${primary}`}
-        title="Update installed. Restart to finish."
-      >
-        <RotateCw className="h-3 w-3" />
-        <span>Restart to update</span>
-      </button>
+      <>
+        <button
+          type="button"
+          onClick={() => runOrConfirm('restart')}
+          className={`${base} ${primary}`}
+          title="Update installed. Restart to finish."
+        >
+          <RotateCw className="h-3 w-3" />
+          <span>Restart to update</span>
+        </button>
+        {confirmDialog}
+      </>
     );
   }
 
@@ -59,7 +83,7 @@ export const UpdateInstallButton: React.FC<Props> = ({ onOpenRelease, compact = 
           reset();
           onOpenRelease?.();
         }}
-        className={`${base} text-rose-300 hover:text-rose-200 ${compact ? 'hover:bg-[#25263a]' : 'bg-rose-500/10'}`}
+        className={`${base} text-rose-300 hover:text-rose-200 ${compact ? 'hover:bg-surface-hover' : 'bg-rose-500/10'}`}
         title={`Update failed: ${error ?? 'unknown error'}. Click to download manually.`}
       >
         <AlertTriangle className="h-3 w-3" />
@@ -69,15 +93,17 @@ export const UpdateInstallButton: React.FC<Props> = ({ onOpenRelease, compact = 
   }
 
   return (
-    <button
-      type="button"
-      // Windows exits the app while installing, so warn up front.
-      onClick={() => confirmSessions('Installing the update') && installUpdate()}
-      className={`${base} ${primary}`}
-      title="Download and install the update"
-    >
-      <Download className="h-3 w-3" />
-      <span>{compact ? 'Install' : 'Install Update'}</span>
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => runOrConfirm('install')}
+        className={`${base} ${primary}`}
+        title="Download and install the update"
+      >
+        <Download className="h-3 w-3" />
+        <span>{compact ? 'Install' : 'Install Update'}</span>
+      </button>
+      {confirmDialog}
+    </>
   );
 };

@@ -25,6 +25,8 @@ interface ContextMenuProps {
   position: ContextMenuPosition;
   targetEntry?: FileEntry | null;
   isRemote: boolean;
+  /** Paths the batch actions apply to (the selection, or just the right-clicked row). */
+  selectionPaths?: string[];
   onClose: () => void;
   onEdit?: (entry: FileEntry) => void;
   onTransfer?: (entry: FileEntry) => void;
@@ -43,6 +45,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   position,
   targetEntry,
   isRemote,
+  selectionPaths = [],
   onClose,
   onEdit,
   onTransfer,
@@ -95,9 +98,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     left: `${coords.x}px`,
   };
 
+  // Edit, rename and permissions only make sense for one item.
+  const isMulti = selectionPaths.length > 1;
+  const itemsSuffix = isMulti ? ` ${selectionPaths.length} Items` : '';
+
   const handleCopyPath = () => {
     if (targetEntry) {
-      navigator.clipboard.writeText(targetEntry.path);
+      navigator.clipboard.writeText(isMulti ? selectionPaths.join('\n') : targetEntry.path);
     }
     onClose();
   };
@@ -106,23 +113,24 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     <div
       ref={menuRef}
       style={style}
-      className="fixed z-50 min-w-[160px] rounded-md bg-[#181824] border border-[#2e2f42] p-1 shadow-2xl text-xs text-slate-300 font-sans select-none animate-in fade-in zoom-in-95 duration-100"
+      className="fixed z-50 min-w-[160px] rounded-md bg-surface-subtle border border-line p-1 shadow-2xl text-xs text-slate-300 font-sans select-none animate-in fade-in zoom-in-95 duration-100"
     >
       {targetEntry ? (
         <>
           {/* Target File/Folder Info Header */}
-          <div className="px-2 py-1 text-[10px] text-slate-500 font-mono truncate border-b border-[#252636] mb-1">
-            {targetEntry.name}
+          <div className="px-2 py-1 text-xs text-slate-500 font-mono truncate border-b border-line mb-1">
+            {isMulti ? `${selectionPaths.length} items selected` : targetEntry.name}
           </div>
 
           {!targetEntry.isDir && onEdit && (
             <button
               type="button"
+              disabled={isMulti}
               onClick={() => {
                 onEdit(targetEntry);
                 onClose();
               }}
-              className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left"
+              className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left disabled:opacity-40 disabled:pointer-events-none"
             >
               <FileEdit className="h-3.5 w-3.5" />
               <span>Edit File</span>
@@ -132,11 +140,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           {!targetEntry.isDir && onOpenExternal && (
             <button
               type="button"
+              disabled={isMulti}
               onClick={() => {
                 onOpenExternal(targetEntry);
                 onClose();
               }}
-              className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left"
+              className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left disabled:opacity-40 disabled:pointer-events-none"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               <span>Open in External Editor</span>
@@ -155,12 +164,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               {isRemote ? (
                 <>
                   <ArrowDownToLine className="h-3.5 w-3.5 text-sky-400" />
-                  <span>Download</span>
+                  <span>Download{itemsSuffix}</span>
                 </>
               ) : (
                 <>
                   <ArrowUpFromLine className="h-3.5 w-3.5 text-indigo-400" />
-                  <span>Upload</span>
+                  <span>Upload{itemsSuffix}</span>
                 </>
               )}
             </button>
@@ -169,11 +178,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           {onRename && (
             <button
               type="button"
+              disabled={isMulti}
               onClick={() => {
                 onRename(targetEntry);
                 onClose();
               }}
-              className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left"
+              className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left disabled:opacity-40 disabled:pointer-events-none"
             >
               <Pencil className="h-3.5 w-3.5" />
               <span>Rename</span>
@@ -183,11 +193,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           {isRemote && onChmod && (
             <button
               type="button"
+              disabled={isMulti}
               onClick={() => {
                 onChmod(targetEntry);
                 onClose();
               }}
-              className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left"
+              className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left disabled:opacity-40 disabled:pointer-events-none"
             >
               <Shield className="h-3.5 w-3.5 text-amber-400" />
               <span>Permissions</span>
@@ -197,11 +208,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           {targetEntry.isDir && onBookmarkFolder && (
             <button
               type="button"
+              disabled={isMulti}
               onClick={() => {
                 onBookmarkFolder(targetEntry);
                 onClose();
               }}
-              className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-amber-600 hover:text-white transition-colors cursor-pointer text-left"
+              className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-amber-600 hover:text-white transition-colors cursor-pointer text-left disabled:opacity-40 disabled:pointer-events-none"
             >
               <Bookmark className="h-3.5 w-3.5 text-amber-400" />
               <span>Bookmark Folder</span>
@@ -214,7 +226,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left"
           >
             <Copy className="h-3.5 w-3.5 text-slate-400" />
-            <span>Copy Path</span>
+            <span>Copy {isMulti ? 'Paths' : 'Path'}</span>
           </button>
 
           <button
@@ -230,9 +242,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left"
           >
             <Copy className="h-3.5 w-3.5 text-slate-400" />
-            <span>Copy File (Ctrl+C)</span>
+            <span>Copy {isMulti ? 'Files' : 'File'} (Ctrl+C)</span>
           </button>
-          <div className="my-1 border-t border-[#252636]" />
+          <div className="my-1 border-t border-line" />
 
           {onDelete && (
             <button
@@ -244,7 +256,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-rose-600 hover:text-white text-rose-300 transition-colors cursor-pointer text-left"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              <span>Delete</span>
+              <span>Delete{itemsSuffix}</span>
             </button>
           )}
         </>

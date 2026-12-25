@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { Loader2 } from 'lucide-react';
 import { useSessionStore } from './stores/sessionStore';
 import { useSavedConnectionStore } from './stores/savedConnectionStore';
 import { useUpdateStore } from './stores/updateStore';
@@ -24,6 +25,31 @@ import { useBiometricStore } from './stores/biometricStore';
 import { useThemeStore, applyThemeToDOM } from './stores/themeStore';
 import { useSettingsStore } from './stores/settingsStore';
 
+export async function resolveStartupLockState(
+  checkBiometricAvailability: () => Promise<unknown> | unknown,
+  getBiometricEnabled: () => boolean,
+  loadTotpConfig: () => Promise<{ enabled: boolean }>
+): Promise<{ locked: boolean; error: string | null }> {
+  let bioEnabled = getBiometricEnabled();
+  try {
+    await checkBiometricAvailability();
+    bioEnabled = getBiometricEnabled();
+  } catch {
+    // Keep existing biometric state if availability check fails
+  }
+
+  try {
+    const cfg = await loadTotpConfig();
+    return { locked: Boolean(cfg.enabled || bioEnabled), error: null };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      locked: true,
+      error: message || 'Failed to read security configuration.',
+    };
+  }
+}
+
 export default function App() {
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('new');
@@ -32,7 +58,9 @@ export default function App() {
   const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
 
   // App Lock 2FA & Biometric state
+  const [isLockChecking, setIsLockChecking] = useState(true);
   const [isAppLocked, setIsAppLocked] = useState(false);
+  const [lockError, setLockError] = useState<string | null>(null);
   const totpConfig = useTotpStore((state) => state.config);
   const loadTotpConfig = useTotpStore((state) => state.loadConfig);
   const isTotpModalOpen = useTotpStore((state) => state.isModalOpen);
@@ -53,9 +81,10 @@ export default function App() {
     applyThemeToDOM(currentThemeId);
   }, [currentThemeId]);
 
-  // Global keyboard shortcut: Cmd+, or Ctrl+, opens Settings
+  // Global keyboard shortcut: Cmd+, or Ctrl+, opens Settings (ignored while locked or checking lock)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isAppLocked || isLockChecking) return;
       if ((e.metaKey || e.ctrlKey) && e.key === ',') {
         e.preventDefault();
         useSettingsStore.getState().openSettings();
@@ -63,10 +92,12 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [isAppLocked, isLockChecking]);
 
-  // Check 2FA config on launch
+  // Check 2FA config on launch (fail-closed: lock and show error if config cannot be read)
   useEffect(() => {
+    let cancelled = false;
+
     if (typeof localStorage !== 'undefined') {
       const acknowledged = localStorage.getItem(PRIVACY_STORAGE_KEY);
       if (!acknowledged) {
@@ -74,14 +105,22 @@ export default function App() {
       }
     }
 
-    checkBiometricAvailability();
-    loadTotpConfig().then((cfg) => {
-      const bioEnabled = useBiometricStore.getState().isEnabled;
-      if (cfg.enabled || bioEnabled) {
-        setIsAppLocked(true);
-      }
+    resolveStartupLockState(
+      checkBiometricAvailability,
+      () => useBiometricStore.getState().isEnabled,
+      loadTotpConfig
+    ).then((result) => {
+      if (cancelled) return;
+      setIsAppLocked(result.locked);
+      setLockError(result.error);
+      setIsLockChecking(false);
     });
+
     useUpdateStore.getState().checkForUpdates();
+
+    return () => {
+      cancelled = true;
+    };
   }, [loadTotpConfig, checkBiometricAvailability]);
 
   // Idle timeout tracking
@@ -269,22 +308,31 @@ export default function App() {
     }
   };
 
-  return (
-    <div className="flex h-screen w-screen flex-col bg-[#11111a] text-slate-200 overflow-hidden select-none font-sans">
-      <AppHeader onOpenNewConnection={openNewModal} />
+  const isShielded = isAppLocked || isLockChecking;
 
-      {/* Main Workspace or Dashboard */}
-      {!currentSessionId ? (
-        <main className="flex-1 overflow-hidden bg-[#11111a]">
-          <Dashboard
-            onNewConnection={openNewModal}
-            onConnect={handleDashboardConnect}
-            onEdit={openEditModal}
-          />
-        </main>
-      ) : (
-        <>
-          <main ref={mainRef} className="flex flex-1 overflow-hidden bg-[#1e1e2d] relative">
+  return (
+    <div className="relative h-screen w-screen overflow-hidden bg-app text-slate-200 select-none font-sans">
+      {/* Keep app shell, sessions, and terminals mounted while hidden & inert behind the lock/check screen */}
+      <div
+        inert={isShielded || undefined}
+        aria-hidden={isShielded || undefined}
+        className={`flex h-full w-full flex-col overflow-hidden ${
+          isShielded ? 'invisible pointer-events-none' : ''
+        }`}
+      >
+        <AppHeader onOpenNewConnection={openNewModal} />
+
+        {/* Main Workspace or Dashboard */}
+        {!currentSessionId ? (
+          <main className="flex-1 overflow-hidden bg-app">
+            <Dashboard
+              onNewConnection={openNewModal}
+              onConnect={handleDashboardConnect}
+              onEdit={openEditModal}
+            />
+          </main>
+        ) : (
+          <main ref={mainRef} className="flex flex-1 overflow-hidden bg-surface relative">
             {viewMode === 'terminal' && (
               <div className="h-full w-full min-w-0">
                 <ErrorBoundary fallbackTitle="Terminal Session Error">
@@ -325,86 +373,107 @@ export default function App() {
               </>
             )}
           </main>
-        </>
+        )}
+
+        {/* Clean Bottom Status Bar */}
+        <StatusBar />
+      </div>
+
+      {isLockChecking && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-app text-slate-300 select-none font-sans"
+        >
+          <div className="flex items-center gap-2.5 text-xs">
+            <Loader2 className="h-4 w-4 animate-spin text-indigo-400" aria-hidden="true" />
+            <span>Checking security settings…</span>
+          </div>
+        </div>
       )}
 
-      {/* Clean Bottom Status Bar */}
-      <StatusBar />
+      {!isShielded && (
+        <>
+          <NewConnectionModal
+            isOpen={isNewModalOpen}
+            mode={modalMode}
+            editingConnection={editingConnection}
+            onClose={() => {
+              setIsNewModalOpen(false);
+              clearError();
+            }}
+            onSave={handleSaveOnly}
+            onSaveAndConnect={handleSaveAndConnect}
+            isLoading={isConnecting}
+            error={error}
+          />
 
-      <NewConnectionModal
-        isOpen={isNewModalOpen}
-        mode={modalMode}
-        editingConnection={editingConnection}
-        onClose={() => {
-          setIsNewModalOpen(false);
-          clearError();
-        }}
-        onSave={handleSaveOnly}
-        onSaveAndConnect={handleSaveAndConnect}
-        isLoading={isConnecting}
-        error={error}
-      />
+          <ConnectModal
+            isOpen={!!connectTarget}
+            connection={connectTarget}
+            onClose={() => {
+              setConnectTarget(null);
+              clearError();
+            }}
+            onConnect={handleConnect}
+            isLoading={isConnecting}
+            error={error}
+          />
 
-      <ConnectModal
-        isOpen={!!connectTarget}
-        connection={connectTarget}
-        onClose={() => {
-          setConnectTarget(null);
-          clearError();
-        }}
-        onConnect={handleConnect}
-        isLoading={isConnecting}
-        error={error}
-      />
+          {/* Security Onboarding Gate for Saving Credentials */}
+          <SecurityOnboardingModal
+            isOpen={Boolean(securityGate)}
+            onClose={() => setSecurityGate(null)}
+            onSuccess={handleSecuritySuccess}
+            onSetupTotp={() => openTotpModal()}
+            onConnectTransient={handleConnectWithoutSaving}
+            canConnectTransient={Boolean(securityGate?.config)}
+          />
+
+          {/* App Security & 2FA Modal */}
+          <TotpModal
+            isOpen={isTotpModalOpen}
+            config={totpConfig}
+            onClose={closeTotpModal}
+            onConfigChange={async () => {
+              const cfg = await loadTotpConfig();
+              if (cfg.enabled && securityGate) {
+                handleSecuritySuccess();
+              }
+            }}
+          />
+
+          {/* Preferences & Settings Modal */}
+          <SettingsModal
+            onOpenTotpModal={() => openTotpModal()}
+          />
+
+          {/* In-App Changelog Modal */}
+          <ChangelogModal />
+
+          {/* First-Launch Privacy Consent Modal */}
+          <PrivacyConsentModal
+            isOpen={isPrivacyModalOpen}
+            onClose={() => setIsPrivacyModalOpen(false)}
+          />
+
+          {/* In-App Bug & Feedback Reporting Modal */}
+          <BugReportModal />
+        </>
+      )}
 
       {/* 2FA App Lock Shield */}
       <AppLockOverlay
         isOpen={isAppLocked}
+        initialError={lockError}
+        totpEnabled={totpConfig.enabled}
+        hasBackupCodes={totpConfig.hasBackupCodes}
         onUnlock={() => {
           setIsAppLocked(false);
+          setLockError(null);
           lastActivityRef.current = Date.now();
         }}
       />
-
-      {/* Security Onboarding Gate for Saving Credentials */}
-      <SecurityOnboardingModal
-        isOpen={Boolean(securityGate)}
-        onClose={() => setSecurityGate(null)}
-        onSuccess={handleSecuritySuccess}
-        onSetupTotp={() => openTotpModal()}
-        onConnectTransient={handleConnectWithoutSaving}
-        canConnectTransient={Boolean(securityGate?.config)}
-      />
-
-      {/* App Security & 2FA Modal */}
-      <TotpModal
-        isOpen={isTotpModalOpen}
-        config={totpConfig}
-        onClose={closeTotpModal}
-        onConfigChange={async () => {
-          const cfg = await loadTotpConfig();
-          if (cfg.enabled && securityGate) {
-            handleSecuritySuccess();
-          }
-        }}
-      />
-
-      {/* Preferences & Settings Modal */}
-      <SettingsModal
-        onOpenTotpModal={() => openTotpModal()}
-      />
-
-      {/* In-App Changelog Modal */}
-      <ChangelogModal />
-
-      {/* First-Launch Privacy Consent Modal */}
-      <PrivacyConsentModal
-        isOpen={isPrivacyModalOpen}
-        onClose={() => setIsPrivacyModalOpen(false)}
-      />
-
-      {/* In-App Bug & Feedback Reporting Modal */}
-      <BugReportModal />
     </div>
   );
 }

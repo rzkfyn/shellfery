@@ -3,17 +3,33 @@ import { Lock, ArrowRight, AlertCircle, Fingerprint } from 'lucide-react';
 import { tauriApi } from '../../services/tauri';
 import { useBiometricStore } from '../../stores/biometricStore';
 import { getBiometricName } from '../../utils/platform';
+import { Dialog } from '../Common/Dialog';
+import { btnPrimaryCls, inputCls } from '../Common/ui';
 
 interface AppLockOverlayProps {
   isOpen: boolean;
   onUnlock: () => void;
+  /** Error surfaced when security config failed to load on startup. */
+  initialError?: string | null;
+  /** Whether TOTP authenticator lock is enabled. */
+  totpEnabled?: boolean;
+  /** Whether emergency/backup recovery codes exist. */
+  hasBackupCodes?: boolean;
 }
 
-export const AppLockOverlay: React.FC<AppLockOverlayProps> = ({ isOpen, onUnlock }) => {
+export const AppLockOverlay: React.FC<AppLockOverlayProps> = ({
+  isOpen,
+  onUnlock,
+  initialError = null,
+  totpEnabled = true,
+  hasBackupCodes = false,
+}) => {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isBiometricLoading, setIsBiometricLoading] = useState(false);
+  const titleId = 'app-lock-title';
+  const inputId = 'app-lock-code';
 
   const { isAvailable, isEnabled, checkAvailability, authenticate } = useBiometricStore();
 
@@ -22,7 +38,6 @@ export const AppLockOverlay: React.FC<AppLockOverlayProps> = ({ isOpen, onUnlock
       checkAvailability();
     }
   }, [isOpen, checkAvailability]);
-
 
   if (!isOpen) return null;
 
@@ -93,69 +108,103 @@ export const AppLockOverlay: React.FC<AppLockOverlayProps> = ({ isOpen, onUnlock
     }
   };
 
+  const displayError = error || initialError;
+  const isBiometricOnly = !initialError && !totpEnabled && !hasBackupCodes;
+  const showBiometric = isAvailable && isEnabled;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0d0e15]/95 backdrop-blur-md p-4 select-none animate-in fade-in duration-200">
-      <div className="w-full max-w-sm rounded-xl bg-[#181824] border border-[#2e2f42] p-6 shadow-2xl text-center space-y-4">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-          <Lock className="h-7 w-7" />
-        </div>
+    <Dialog
+      isOpen={isOpen}
+      dismissible={false}
+      isLockGate
+      ariaLabelledBy={titleId}
+      maxWidthClass="max-w-sm"
+      className="p-6 text-center space-y-4 select-none"
+    >
+      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+        <Lock className="h-7 w-7" />
+      </div>
 
-        <div>
-          <h2 className="text-base font-semibold text-white">ShellFerry Locked</h2>
-          <p className="text-xs text-slate-400 mt-1">
-            {isAvailable && isEnabled
-              ? `Unlock with ${getBiometricName()} / Passkey or enter your 6-digit authenticator code.`
-              : 'Enter your 6-digit authenticator code or an 8-character backup recovery code to unlock.'}
-          </p>
-        </div>
+      <div>
+        <h2 id={titleId} className="text-base font-semibold text-white">
+          ShellFerry Locked
+        </h2>
+        <p className="text-xs text-slate-400 mt-1">
+          {isBiometricOnly
+            ? `No authenticator app or recovery codes are configured. Unlock with ${getBiometricName()} / Passkey.`
+            : showBiometric
+            ? `Unlock with ${getBiometricName()} / Passkey or enter your 6-digit authenticator code.`
+            : 'Enter your 6-digit authenticator code or an 8-character backup recovery code to unlock.'}
+        </p>
+      </div>
 
-        {isAvailable && isEnabled && (
-          <div className="space-y-3 pt-1">
-            <button
-              type="button"
-              onClick={handleBiometricUnlock}
-              disabled={isBiometricLoading}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold tracking-wide cursor-pointer transition-colors shadow-sm disabled:opacity-50"
-            >
-              <Fingerprint className="h-4 w-4" />
-              <span>{isBiometricLoading ? 'Verifying...' : `Unlock with ${getBiometricName()} / Passkey`}</span>
-            </button>
+      {showBiometric && (
+        <div className="space-y-3 pt-1">
+          <button
+            type="button"
+            onClick={handleBiometricUnlock}
+            disabled={isBiometricLoading}
+            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold tracking-wide cursor-pointer transition-colors shadow-sm disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          >
+            <Fingerprint className="h-4 w-4" />
+            <span>{isBiometricLoading ? 'Verifying...' : `Unlock with ${getBiometricName()} / Passkey`}</span>
+          </button>
 
-            <div className="flex items-center gap-2 text-[10px] text-slate-500 uppercase tracking-wider">
-              <div className="flex-1 h-px bg-[#2e2f42]" />
+          {!isBiometricOnly && (
+            <div className="flex items-center gap-2 text-[11px] text-slate-400 uppercase tracking-wider">
+              <div className="flex-1 h-px bg-line" />
               <span>Or enter code</span>
-              <div className="flex-1 h-px bg-[#2e2f42]" />
+              <div className="flex-1 h-px bg-line" />
             </div>
-          </div>
-        )}
+          )}
+        </div>
+      )}
 
+      {isBiometricOnly ? (
+        displayError && (
+          <div
+            role="alert"
+            className="flex items-center gap-1.5 text-xs text-rose-300 bg-rose-950/40 p-2 rounded border border-rose-800/40 text-left"
+          >
+            <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+            <span>{displayError}</span>
+          </div>
+        )
+      ) : (
         <form onSubmit={handleUnlock} className="space-y-3 pt-1">
+          <label htmlFor={inputId} className="sr-only">
+            Authentication or backup recovery code
+          </label>
           <input
+            id={inputId}
             type="text"
             value={code}
             onChange={handleChange}
             placeholder="123456 or XXXX-XXXX"
             autoFocus
-            className="w-full tracking-widest text-center text-sm font-mono rounded-lg bg-[#11111a] border border-[#2e2f42] px-3 py-2.5 text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500"
+            className={`${inputCls} tracking-widest text-center text-sm font-mono py-2.5 rounded-lg`}
           />
 
-          {error && (
-            <div className="flex items-center gap-1.5 text-xs text-rose-400 bg-rose-950/40 p-2 rounded border border-rose-800/40 text-left">
-              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-              <span>{error}</span>
+          {displayError && (
+            <div
+              role="alert"
+              className="flex items-center gap-1.5 text-xs text-rose-300 bg-rose-950/40 p-2 rounded border border-rose-800/40 text-left"
+            >
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+              <span>{displayError}</span>
             </div>
           )}
 
           <button
             type="submit"
             disabled={isLoading || !code.trim()}
-            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold tracking-wide disabled:opacity-50 cursor-pointer transition-colors shadow-sm"
+            className={`${btnPrimaryCls} w-full py-2.5 font-semibold tracking-wide rounded-lg`}
           >
             <span>{isLoading ? 'Verifying...' : 'Unlock App'}</span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </form>
-      </div>
-    </div>
+      )}
+    </Dialog>
   );
 };

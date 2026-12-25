@@ -1,14 +1,24 @@
-import React, { useRef, useState, useMemo, useEffect } from 'react';
+import React, { useRef, useState, useMemo, useEffect, useId } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { FileEntry } from '../../types';
 import { FileItemRow } from './FileItemRow';
 import { PathBreadcrumb } from './PathBreadcrumb';
 import { ContextMenu, ContextMenuPosition } from './ContextMenu';
-import { Loader2, ChevronUp, ChevronDown, ArrowDownToLine, Search, X, Check, RotateCcw } from 'lucide-react';
+import { Loader2, ChevronUp, ChevronDown, ArrowDownToLine, Search, X, Check, RotateCcw, Trash2 } from 'lucide-react';
 import { useColumnConfigStore } from '../../stores/columnConfigStore';
+import { clickSelect, pruneSelection, extendSelection } from '../../utils/selection';
 
 type SortKey = 'name' | 'size' | 'modified';
 type SortDir = 'asc' | 'desc';
+
+const filterByName = (entries: FileEntry[], query: string) => {
+  if (!query.trim()) return entries;
+  const tokens = query.toLowerCase().trim().split(/\s+/);
+  return entries.filter((e) => {
+    const name = e.name.toLowerCase();
+    return tokens.every((t) => name.includes(t));
+  });
+};
 
 interface FilePaneProps {
   title: string;
@@ -32,9 +42,12 @@ interface FilePaneProps {
   onOpenExternal?: (entry: FileEntry) => void;
   onCopyFiles?: (entry: FileEntry) => void;
   onTransferItem?: (entry: FileEntry) => void;
+  onTransferItems?: (entries: FileEntry[]) => void;
   onRenameItem?: (entry: FileEntry) => void;
   onChmodItem?: (entry: FileEntry) => void;
-  onDeleteItem?: (entry: FileEntry) => void;
+  onDeleteItems?: (entries: FileEntry[]) => void;
+  operationError?: string | null;
+  onDismissError?: () => void;
   onBookmarkFolder?: (entry: FileEntry) => void;
   onNewFile?: () => void;
   onNewFolder?: () => void;
@@ -64,9 +77,12 @@ export const FilePane: React.FC<FilePaneProps> = ({
   onDropTransfer,
   onEditFile,
   onTransferItem,
+  onTransferItems,
   onRenameItem,
   onChmodItem,
-  onDeleteItem,
+  onDeleteItems,
+  operationError,
+  onDismissError,
   onBookmarkFolder,
   onNewFile,
   onNewFolder,
@@ -80,6 +96,11 @@ export const FilePane: React.FC<FilePaneProps> = ({
   const [isSearchVisible, setIsSearchVisible] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const paneContainerRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const gridId = useId();
+  // Range selection starts at the anchor; the cursor is the row the arrow keys move.
+  const anchorRef = useRef<string | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     position: ContextMenuPosition;
     targetEntry?: FileEntry | null;
@@ -148,14 +169,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
     setIsSearchVisible(false);
   }, [currentPath]);
 
-  const filteredEntries = useMemo(() => {
-    if (!searchFilter.trim()) return entries;
-    const tokens = searchFilter.toLowerCase().trim().split(/\s+/);
-    return entries.filter((e) => {
-      const name = e.name.toLowerCase();
-      return tokens.every((t) => name.includes(t));
-    });
-  }, [entries, searchFilter]);
+  const filteredEntries = useMemo(() => filterByName(entries, searchFilter), [entries, searchFilter]);
 
   const sortedEntries = useMemo(() => {
     const sorted = [...filteredEntries].sort((a, b) => {
@@ -186,6 +200,39 @@ export const FilePane: React.FC<FilePaneProps> = ({
     overscan: 16,
   });
 
+  const order = useMemo(() => sortedEntries.map((e) => e.path), [sortedEntries]);
+  const selectedSet = useMemo(() => new Set(selectedPaths), [selectedPaths]);
+  const selectedEntries = useMemo(
+    () => sortedEntries.filter((e) => selectedSet.has(e.path)),
+    [sortedEntries, selectedSet]
+  );
+  const cursorIndex =
+    cursor !== null && order.includes(cursor)
+      ? order.indexOf(cursor)
+      : order.findIndex((path) => selectedSet.has(path));
+  const allSelected = order.length > 0 && selectedEntries.length === order.length;
+  /** A row inside the selection acts on all of it; any other row acts alone. */
+  const targetsFor = (entry: FileEntry) => (selectedSet.has(entry.path) ? selectedEntries : [entry]);
+
+  const selectOnly = (path: string) => {
+    anchorRef.current = path;
+    setCursor(path);
+    onSelect([path]);
+  };
+
+  // Rows hidden by the filter leave the selection, so batch actions never touch unseen files.
+  const changeSearchFilter = (query: string) => {
+    setSearchFilter(query);
+    const next = pruneSelection(selectedPaths, filterByName(entries, query));
+    if (next !== selectedPaths) onSelect(next);
+  };
+
+  const closeSearch = () => {
+    setIsSearchVisible(false);
+    setSearchFilter('');
+    gridRef.current?.focus();
+  };
+
   const handleParent = () => {
     if (!currentPath || currentPath === '/' || currentPath === '\\') return;
     const norm = currentPath.replace(/\\/g, '/');
@@ -206,20 +253,36 @@ export const FilePane: React.FC<FilePaneProps> = ({
       return;
     }
 
-    // If typing inside an input (like search filter or breadcrumb), allow normal typing unless Esc
-    const targetTag = (e.target as HTMLElement)?.tagName?.toLowerCase();
-    const isInput = targetTag === 'input' || targetTag === 'textarea';
+    // If typing inside an input or editor, allow normal typing unless Esc closes the search
+    const target = e.target as HTMLElement;
+    const tag = target.tagName?.toLowerCase();
+    const isCheckbox = tag === 'input' && (target as HTMLInputElement).type === 'checkbox';
+    const isTextEntry =
+      !isCheckbox &&
+      (tag === 'input' || tag === 'textarea' || target.isContentEditable || !!target.closest('.cm-editor'));
 
+    // Esc does one thing per press: menus, then search, then selection.
     if (e.key === 'Escape') {
-      if (isSearchVisible) {
-        setIsSearchVisible(false);
-        setSearchFilter('');
-        paneContainerRef.current?.focus();
-        return;
+      if (contextMenu || headerMenuPos) {
+        setContextMenu(null);
+        setHeaderMenuPos(null);
+      } else if (isSearchVisible) {
+        closeSearch();
+      } else if (!isTextEntry && selectedPaths.length > 0) {
+        onSelect([]);
       }
+      return;
     }
 
-    if (isInput) return;
+    if (isTextEntry) return;
+    // Let focused buttons and checkboxes activate themselves.
+    if ((tag === 'button' || isCheckbox) && (e.key === 'Enter' || e.key === ' ')) return;
+
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) {
+      e.preventDefault();
+      onSelect(order);
+      return;
+    }
 
     // Refresh (F5 or Ctrl+R)
     if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && (e.key === 'r' || e.key === 'R'))) {
@@ -239,8 +302,8 @@ export const FilePane: React.FC<FilePaneProps> = ({
       return;
     }
 
-    // Get current single selected entry
-    const selectedEntry = sortedEntries.find((item) => selectedPaths.includes(item.path));
+    // Single-item actions need exactly one selected entry
+    const selectedEntry = selectedEntries.length === 1 ? selectedEntries[0] : undefined;
 
     // Rename (F2)
     if (e.key === 'F2') {
@@ -252,7 +315,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
     // Delete (Delete)
     if (e.key === 'Delete') {
       e.preventDefault();
-      if (selectedEntry) onDeleteItem?.(selectedEntry);
+      if (selectedEntries.length > 0) onDeleteItems?.(selectedEntries);
       return;
     }
 
@@ -269,31 +332,36 @@ export const FilePane: React.FC<FilePaneProps> = ({
       return;
     }
 
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      if (sortedEntries.length === 0) return;
-      const currentIndex = sortedEntries.findIndex((item) => selectedPaths.includes(item.path));
-      const nextIndex = Math.min(sortedEntries.length - 1, currentIndex + 1);
-      onSelect([sortedEntries[nextIndex].path]);
+      if (order.length === 0) return;
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      const nextIndex = cursorIndex < 0 ? 0 : Math.max(0, Math.min(order.length - 1, cursorIndex + step));
+      const next = order[nextIndex];
+      if (e.shiftKey) {
+        const range = extendSelection(order, anchorRef.current, order[Math.max(0, cursorIndex)], next);
+        anchorRef.current = range.anchor;
+        setCursor(next);
+        onSelect(range.selected);
+      } else {
+        selectOnly(next);
+      }
       rowVirtualizer.scrollToIndex(nextIndex);
       return;
     }
 
-    if (e.key === 'ArrowUp') {
+    // Space toggles the cursor row
+    if (e.key === ' ') {
       e.preventDefault();
-      if (sortedEntries.length === 0) return;
-      const currentIndex = sortedEntries.findIndex((item) => selectedPaths.includes(item.path));
-      const prevIndex = Math.max(0, currentIndex <= 0 ? 0 : currentIndex - 1);
-      onSelect([sortedEntries[prevIndex].path]);
-      rowVirtualizer.scrollToIndex(prevIndex);
+      if (cursorIndex >= 0) handleRowSelect(sortedEntries[cursorIndex], { ctrlKey: true });
       return;
     }
-    // Ctrl+C to Copy File Paths
+
     // Ctrl+C to Copy Files
     if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C')) {
       e.preventDefault();
-      if (selectedEntry && onCopyFiles) {
-        onCopyFiles(selectedEntry);
+      if (selectedEntries.length > 0 && onCopyFiles) {
+        onCopyFiles(selectedEntries[0]);
       } else if (selectedPaths.length > 0) {
         navigator.clipboard.writeText(selectedPaths.join('\n'));
       }
@@ -320,16 +388,18 @@ export const FilePane: React.FC<FilePaneProps> = ({
     }
   };
 
-  const handleRowSelect = (entry: FileEntry, e: React.MouseEvent) => {
-    if (e.metaKey || e.ctrlKey) {
-      if (selectedPaths.includes(entry.path)) {
-        onSelect(selectedPaths.filter((p) => p !== entry.path));
-      } else {
-        onSelect([...selectedPaths, entry.path]);
-      }
-    } else {
-      onSelect([entry.path]);
-    }
+  const handleRowSelect = (
+    entry: FileEntry,
+    e: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean }
+  ) => {
+    const next = clickSelect(order, { selected: selectedPaths, anchor: anchorRef.current }, entry.path, {
+      ctrl: e.ctrlKey || e.metaKey,
+      shift: e.shiftKey,
+    });
+    anchorRef.current = next.anchor;
+    setCursor(entry.path);
+    onSelect(next.selected);
+    gridRef.current?.focus({ preventScroll: true });
   };
 
   const handleDoubleClick = (entry: FileEntry) => {
@@ -345,8 +415,8 @@ export const FilePane: React.FC<FilePaneProps> = ({
   };
 
   const handleRowContextMenu = (entry: FileEntry, e: React.MouseEvent) => {
-    if (!selectedPaths.includes(entry.path)) {
-      onSelect([entry.path]);
+    if (!selectedSet.has(entry.path)) {
+      selectOnly(entry.path);
     }
     setContextMenu({
       position: { x: e.clientX, y: e.clientY },
@@ -411,14 +481,14 @@ export const FilePane: React.FC<FilePaneProps> = ({
   return (
     <div
       ref={paneContainerRef}
-      tabIndex={0}
+      tabIndex={-1}
       data-file-pane="true"
       data-pane-is-remote={isRemote ? 'true' : 'false'}
       data-pane-current-path={currentPath}
       onKeyDown={handleKeyDown}
       onMouseDown={handlePaneMouseDown}
-      className={`relative flex flex-1 flex-col h-full bg-[#1e1e2d] overflow-hidden select-none outline-none transition-colors ${
-        isPaneDragOver || nativeDragOver ? 'ring-2 ring-indigo-500/80 bg-[#252538]' : ''
+      className={`relative flex flex-1 flex-col h-full bg-surface overflow-hidden select-none outline-none transition-colors ${
+        isPaneDragOver || nativeDragOver ? 'ring-2 ring-indigo-500/80 bg-surface-hover' : ''
       }`}
       onDragOver={handlePaneDragOver}
       onDragLeave={handlePaneDragLeave}
@@ -427,7 +497,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
       {/* Visual Dropzone Overlay Banner when dragging */}
       {(isPaneDragOver || nativeDragOver) && (
         <div className="absolute inset-0 z-30 pointer-events-none flex flex-col items-center justify-center bg-indigo-950/40 backdrop-blur-xs border-2 border-dashed border-indigo-400">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-[#11111a] border border-indigo-500 text-indigo-300 text-xs font-medium shadow-lg">
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-app border border-indigo-500 text-indigo-300 text-xs font-medium shadow-lg">
             <ArrowDownToLine className="h-4 w-4 animate-bounce" />
             <span>Drop to {isRemote ? 'Upload to Remote' : 'Download to Local'}</span>
           </div>
@@ -435,12 +505,29 @@ export const FilePane: React.FC<FilePaneProps> = ({
       )}
 
       {/* Pane Section Header */}
-      <div className="flex h-[28px] items-center justify-between bg-[#11111a] px-3 border-b border-[#2a2b38] text-[11px] font-medium text-slate-300">
-        <div className="flex items-center gap-2">
-          <div className={`h-1.5 w-1.5 rounded-full ${isRemote ? 'bg-sky-400' : 'bg-indigo-400'}`} />
+      <div className="@container shrink-0">
+      <div className="flex h-[28px] items-center justify-between gap-2 bg-app px-3 border-b border-line text-xs font-medium text-slate-300">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className={`h-1.5 w-1.5 shrink-0 rounded-full ${isRemote ? 'bg-sky-400' : 'bg-indigo-400'}`} />
           <span className="truncate">{title}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2 @max-[220px]:gap-1">
+          {selectedEntries.length > 0 && (
+            <>
+              <span className="text-xs text-indigo-300" role="status">
+                {selectedEntries.length}<span className="@max-[220px]:sr-only"> selected</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => onDeleteItems?.(selectedEntries)}
+                className="p-1 rounded text-slate-400 hover:text-rose-300 hover:bg-surface-hover transition-colors"
+                title="Delete selected (Del)"
+                aria-label="Delete selected items"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -454,28 +541,32 @@ export const FilePane: React.FC<FilePaneProps> = ({
             className={`p-1 rounded transition-colors ${
               isSearchVisible || searchFilter
                 ? 'bg-indigo-600/30 text-indigo-300'
-                : 'text-slate-400 hover:text-white hover:bg-[#252636]'
+                : 'text-slate-400 hover:text-white hover:bg-surface-hover'
             }`}
             title="Search & Filter Files (Ctrl+F)"
+            aria-label="Search and filter files"
+            aria-expanded={isSearchVisible}
           >
             <Search className="h-3 w-3" />
           </button>
-          <span className="text-[10px] font-mono text-slate-500">
+          <span className="text-xs font-mono text-slate-500 @max-[220px]:hidden">
             {searchFilter ? `${filteredEntries.length}/` : ''}
             {entries.length}/{total}
           </span>
         </div>
       </div>
+      </div>
 
       {/* Quick Search & Filter Bar */}
       {isSearchVisible && (
-        <div className="flex items-center gap-2 px-2.5 py-1.5 bg-[#141420] border-b border-[#2a2b38] text-xs">
+        <div className="flex items-center gap-2 px-2.5 py-1.5 bg-surface-subtle border-b border-line text-xs">
           <Search className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
           <input
             ref={searchInputRef}
             type="text"
             value={searchFilter}
-            onChange={(e) => setSearchFilter(e.target.value)}
+            onChange={(e) => changeSearchFilter(e.target.value)}
+            aria-label="Filter files by name"
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
                 e.preventDefault();
@@ -485,7 +576,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
               if (e.key === 'ArrowDown' || e.key === 'Enter') {
                 e.preventDefault();
                 if (sortedEntries.length > 0) {
-                  onSelect([sortedEntries[0].path]);
+                  selectOnly(sortedEntries[0].path);
                   if (e.key === 'Enter') {
                     if (sortedEntries[0].isDir) {
                       onNavigate(sortedEntries[0].path);
@@ -493,27 +584,24 @@ export const FilePane: React.FC<FilePaneProps> = ({
                       onEditFile(sortedEntries[0]);
                     }
                   } else {
-                    paneContainerRef.current?.focus();
+                    gridRef.current?.focus();
                   }
                 }
               }
             }}
             placeholder="Filter files by name... (Esc to dismiss)"
-            className="flex-1 bg-transparent text-xs text-white placeholder-slate-500 outline-none font-mono"
+            className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder-slate-500 outline-none rounded focus-visible:ring-1 focus-visible:ring-indigo-400 font-mono"
           />
           {searchFilter && (
-            <span className="text-[10px] font-mono text-indigo-400 px-1.5 py-0.5 rounded bg-indigo-950/40 border border-indigo-800/40 shrink-0">
+            <span className="text-[11px] font-mono text-indigo-400 px-1.5 py-0.5 rounded bg-indigo-950/40 border border-indigo-800/40 shrink-0">
               {filteredEntries.length} found
             </span>
           )}
           <button
             type="button"
-            onClick={() => {
-              setIsSearchVisible(false);
-              setSearchFilter('');
-              paneContainerRef.current?.focus();
-            }}
-            className="p-0.5 text-slate-400 hover:text-white rounded hover:bg-[#252636] transition-colors"
+            onClick={closeSearch}
+            aria-label="Close search"
+            className="p-0.5 text-slate-400 hover:text-white rounded hover:bg-surface-hover transition-colors"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -531,17 +619,58 @@ export const FilePane: React.FC<FilePaneProps> = ({
         onGoForward={onGoForward}
       />
 
+      {operationError && (
+        <div role="alert" className="flex items-start gap-2 px-2.5 py-1.5 text-xs text-rose-300 bg-rose-950/40 border-b border-rose-800">
+          <span className="flex-1 break-words select-text max-h-20 overflow-y-auto">{operationError}</span>
+          <button
+            type="button"
+            onClick={onDismissError}
+            aria-label="Dismiss error"
+            className="p-0.5 rounded text-rose-300 hover:text-white shrink-0"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      <div
+        ref={gridRef}
+        role="grid"
+        tabIndex={0}
+        aria-label={`${title} files`}
+        aria-multiselectable="true"
+        aria-rowcount={sortedEntries.length + 1}
+        aria-activedescendant={cursorIndex >= 0 ? `${gridId}-${cursorIndex}` : undefined}
+        className="@container group/grid flex flex-1 flex-col min-h-0 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-indigo-400/60"
+      >
       {/* Column Headers */}
       <div
+        role="row"
+        aria-rowindex={1}
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
           setHeaderMenuPos({ x: e.clientX, y: e.clientY });
         }}
-        className="relative flex h-[22px] items-center px-3 bg-[#171724] border-b border-[#2a2b38] text-[10px] font-mono text-slate-400 select-none"
+        className="relative flex h-[22px] items-center gap-0 pl-3 pr-3 border-l-2 border-l-transparent bg-surface-subtle border-b border-line text-xs font-mono text-slate-400 select-none"
       >
+        <span role="columnheader" className="flex w-6 shrink-0 items-center">
+          <input
+            type="checkbox"
+            aria-label="Select all visible files"
+            checked={allSelected}
+            ref={(el) => {
+              if (el) el.indeterminate = !allSelected && selectedEntries.length > 0;
+            }}
+            disabled={order.length === 0}
+            onChange={() => onSelect(allSelected ? [] : order)}
+            className="accent-indigo-500 cursor-pointer"
+          />
+        </span>
         <button
           type="button"
+          role="columnheader"
+          aria-sort={sortKey === 'name' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
           onClick={() => toggleSort('name')}
           className="flex flex-1 items-center gap-1 hover:text-slate-200 cursor-pointer transition-colors truncate"
         >
@@ -550,17 +679,19 @@ export const FilePane: React.FC<FilePaneProps> = ({
         </button>
 
         {showSize && (
-          <div className="flex items-center h-full shrink-0">
+          <div className="flex items-center h-full shrink-0 @max-[250px]:hidden">
             <div
               onMouseDown={(e) => handleResizeColumnStart('size', e)}
               className="relative w-2 h-full cursor-col-resize flex items-center justify-center group/col shrink-0"
               title="Drag to resize column"
             >
-              <div className="w-[1px] h-3.5 bg-[#2e3044] group-hover/col:bg-indigo-400 group-hover/col:w-[2px] transition-all" />
+              <div className="w-[1px] h-3.5 bg-line group-hover/col:bg-indigo-400 group-hover/col:w-[2px] transition-[width,background-color]" />
             </div>
             <button
               type="button"
-              style={{ width: `${sizeWidth}px` }}
+              role="columnheader"
+              aria-sort={sortKey === 'size' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+              style={{ width: `min(${sizeWidth}px, 22cqw)` }}
               onClick={() => toggleSort('size')}
               className="flex items-center justify-end gap-1 px-1 hover:text-slate-200 cursor-pointer transition-colors shrink-0 truncate"
             >
@@ -571,17 +702,19 @@ export const FilePane: React.FC<FilePaneProps> = ({
         )}
 
         {showModified && (
-          <div className="flex items-center h-full shrink-0">
+          <div className="flex items-center h-full shrink-0 @max-[360px]:hidden">
             <div
               onMouseDown={(e) => handleResizeColumnStart('modified', e)}
               className="relative w-2 h-full cursor-col-resize flex items-center justify-center group/col shrink-0"
               title="Drag to resize column"
             >
-              <div className="w-[1px] h-3.5 bg-[#2e3044] group-hover/col:bg-indigo-400 group-hover/col:w-[2px] transition-all" />
+              <div className="w-[1px] h-3.5 bg-line group-hover/col:bg-indigo-400 group-hover/col:w-[2px] transition-[width,background-color]" />
             </div>
             <button
               type="button"
-              style={{ width: `${modifiedWidth}px` }}
+              role="columnheader"
+              aria-sort={sortKey === 'modified' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+              style={{ width: `min(${modifiedWidth}px, 30cqw)` }}
               onClick={() => toggleSort('modified')}
               className="flex items-center justify-end gap-1 pr-1 pl-1 hover:text-slate-200 cursor-pointer transition-colors shrink-0 truncate"
             >
@@ -592,68 +725,39 @@ export const FilePane: React.FC<FilePaneProps> = ({
         )}
       </div>
 
-      {/* Column Visibility / Reset Header Menu */}
-      {headerMenuPos && (
-        <div
-          ref={headerMenuRef}
-          style={{ top: `${headerMenuPos.y}px`, left: `${headerMenuPos.x}px` }}
-          className="fixed z-50 min-w-[140px] rounded-md bg-[#181824] border border-[#2e2f42] p-1 shadow-2xl text-xs text-slate-300 font-sans select-none animate-in fade-in zoom-in-95 duration-100"
-        >
-          <div className="px-2 py-1 text-[10px] text-slate-500 font-mono uppercase tracking-wider border-b border-[#252636] mb-1">
-            Columns
-          </div>
-          <button
-            type="button"
-            onClick={toggleShowSize}
-            className="flex w-full items-center justify-between px-2 py-1 rounded hover:bg-[#252538] hover:text-white transition-colors cursor-pointer text-left text-xs"
-          >
-            <span>Size</span>
-            {showSize && <Check className="h-3 w-3 text-indigo-400" />}
-          </button>
-          <button
-            type="button"
-            onClick={toggleShowModified}
-            className="flex w-full items-center justify-between px-2 py-1 rounded hover:bg-[#252538] hover:text-white transition-colors cursor-pointer text-left text-xs"
-          >
-            <span>Modified</span>
-            {showModified && <Check className="h-3 w-3 text-indigo-400" />}
-          </button>
-          <div className="my-1 border-t border-[#252636]" />
-          <button
-            type="button"
-            onClick={() => {
-              resetColumns();
-              setHeaderMenuPos(null);
-            }}
-            className="flex w-full items-center gap-1.5 px-2 py-1 rounded hover:bg-[#252538] hover:text-white transition-colors cursor-pointer text-left text-[11px] text-slate-400"
-          >
-            <RotateCcw className="h-3 w-3 text-slate-400" />
-            <span>Reset Columns</span>
-          </button>
-        </div>
-      )}
-
       {/* File Tree List */}
       <div
         ref={parentRef}
         onContextMenu={handlePaneContextMenu}
-        className="flex-1 overflow-y-auto relative w-full bg-[#1e1e2d]"
+        className="flex-1 overflow-y-auto relative w-full bg-surface"
       >
         {isLoading && entries.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-slate-400 text-xs gap-2">
+          <div role="status" className="flex h-full items-center justify-center text-slate-400 text-xs gap-2">
             <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />
-            <span className="font-mono text-[11px]">Loading...</span>
+            <span className="font-mono text-xs">Loading...</span>
           </div>
         ) : error ? (
-          <div className="p-2.5 m-2 text-xs font-mono text-rose-300 bg-rose-950/40 border border-rose-800 rounded-md">
-            {error}
+          <div role="alert" className="p-2.5 m-2 text-xs font-mono text-rose-300 bg-rose-950/40 border border-rose-800 rounded-md">
+            <div className="break-words">{error}</div>
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="mt-2 px-2 py-0.5 rounded border border-rose-800 hover:bg-rose-900/40"
+            >
+              Retry
+            </button>
           </div>
         ) : entries.length === 0 ? (
           <div className="flex h-full items-center justify-center text-slate-500 text-xs font-mono">
             Empty folder
           </div>
+        ) : sortedEntries.length === 0 ? (
+          <div role="status" className="flex h-full items-center justify-center text-slate-500 text-xs font-mono">
+            No files match the filter
+          </div>
         ) : (
           <div
+            role="rowgroup"
             style={{
               height: `${rowVirtualizer.getTotalSize()}px`,
               width: '100%',
@@ -665,6 +769,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
               return (
                 <div
                   key={entry.path}
+                  role="presentation"
                   style={{
                     position: 'absolute',
                     top: 0,
@@ -676,7 +781,10 @@ export const FilePane: React.FC<FilePaneProps> = ({
                 >
                   <FileItemRow
                     entry={entry}
-                    isSelected={selectedPaths.includes(entry.path)}
+                    rowId={`${gridId}-${virtualRow.index}`}
+                    rowIndex={virtualRow.index + 2}
+                    isCursor={virtualRow.index === cursorIndex}
+                    isSelected={selectedSet.has(entry.path)}
                     isRemote={isRemote}
                     selectedPaths={selectedPaths}
                     onSelect={handleRowSelect}
@@ -696,6 +804,49 @@ export const FilePane: React.FC<FilePaneProps> = ({
         )}
       </div>
 
+      </div>
+
+      {/* Column Visibility / Reset Header Menu */}
+      {headerMenuPos && (
+        <div
+          ref={headerMenuRef}
+          style={{ top: `${headerMenuPos.y}px`, left: `${headerMenuPos.x}px` }}
+          className="fixed z-50 min-w-[140px] rounded-md bg-surface-subtle border border-line p-1 shadow-2xl text-xs text-slate-300 font-sans select-none animate-in fade-in zoom-in-95 duration-100"
+        >
+          <div className="px-2 py-1 text-xs text-slate-500 font-mono uppercase tracking-wider border-b border-line mb-1">
+            Columns
+          </div>
+          <button
+            type="button"
+            onClick={toggleShowSize}
+            className="flex w-full items-center justify-between px-2 py-1 rounded hover:bg-surface-hover hover:text-white transition-colors cursor-pointer text-left text-xs"
+          >
+            <span>Size</span>
+            {showSize && <Check className="h-3 w-3 text-indigo-400" />}
+          </button>
+          <button
+            type="button"
+            onClick={toggleShowModified}
+            className="flex w-full items-center justify-between px-2 py-1 rounded hover:bg-surface-hover hover:text-white transition-colors cursor-pointer text-left text-xs"
+          >
+            <span>Modified</span>
+            {showModified && <Check className="h-3 w-3 text-indigo-400" />}
+          </button>
+          <div className="my-1 border-t border-line" />
+          <button
+            type="button"
+            onClick={() => {
+              resetColumns();
+              setHeaderMenuPos(null);
+            }}
+            className="flex w-full items-center gap-1.5 px-2 py-1 rounded hover:bg-surface-hover hover:text-white transition-colors cursor-pointer text-left text-xs text-slate-400"
+          >
+            <RotateCcw className="h-3 w-3 text-slate-400" />
+            <span>Reset Columns</span>
+          </button>
+        </div>
+      )}
+
       {/* Context Menu */}
       {contextMenu && (
         <ContextMenu
@@ -704,12 +855,15 @@ export const FilePane: React.FC<FilePaneProps> = ({
           isRemote={isRemote}
           onClose={() => setContextMenu(null)}
           onOpenExternal={onOpenExternal}
+          selectionPaths={
+            contextMenu.targetEntry ? targetsFor(contextMenu.targetEntry).map((e) => e.path) : []
+          }
           onCopyFiles={onCopyFiles}
           onEdit={onEditFile}
-          onTransfer={onTransferItem}
+          onTransfer={onTransferItems && ((entry) => onTransferItems(targetsFor(entry)))}
           onRename={onRenameItem}
           onChmod={onChmodItem}
-          onDelete={onDeleteItem}
+          onDelete={onDeleteItems && ((entry) => onDeleteItems(targetsFor(entry)))}
           onBookmarkFolder={onBookmarkFolder}
           onNewFile={onNewFile}
           onNewFolder={onNewFolder}

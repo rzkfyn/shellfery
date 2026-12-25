@@ -7,10 +7,11 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use parking_lot::Mutex;
 
+use crate::paths::write_atomic;
 use crate::storage::SavedConnection;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -177,12 +178,19 @@ pub fn get_status(state: &VaultState) -> Result<VaultStatus, String> {
 }
 
 pub fn unlock_vault(state: &VaultState, password: &str) -> Result<Vec<SavedConnection>, String> {
-    let enc_path = vault_enc_path()?;
+    unlock_vault_at(&vault_enc_path()?, state, password)
+}
+
+fn unlock_vault_at(
+    enc_path: &Path,
+    state: &VaultState,
+    password: &str,
+) -> Result<Vec<SavedConnection>, String> {
     if !enc_path.exists() {
         return Err("Vault is not encrypted".to_string());
     }
 
-    let payload_str = fs::read_to_string(&enc_path).map_err(|e| format!("Read vault failed: {e}"))?;
+    let payload_str = fs::read_to_string(enc_path).map_err(|e| format!("Read vault failed: {e}"))?;
     let payload: EncryptedVaultPayload = serde_json::from_str(&payload_str)
         .map_err(|e| format!("Parse vault metadata failed: {e}"))?;
 
@@ -281,20 +289,32 @@ pub fn set_master_password(
     old_password: Option<&str>,
     new_password: &str,
 ) -> Result<String, String> {
+    set_master_password_in(&vault_dir()?, state, old_password, new_password)
+}
+
+fn set_master_password_in(
+    dir: &Path,
+    state: &VaultState,
+    old_password: Option<&str>,
+    new_password: &str,
+) -> Result<String, String> {
     if new_password.trim().len() < 6 {
         return Err("Master password must be at least 6 characters".to_string());
     }
 
-    let enc_path = vault_enc_path()?;
+    let enc_path = dir.join("vault.enc");
+    let leg_path = dir.join("connections.json");
     let current_connections = if enc_path.exists() {
         let old_pwd = old_password.ok_or_else(|| "Current master password required to change password".to_string())?;
-        unlock_vault(state, old_pwd)?
+        unlock_vault_at(&enc_path, state, old_pwd)?
     } else {
         // Read unencrypted legacy connections if present
-        let leg_path = legacy_connections_path()?;
         if leg_path.exists() {
             let data = fs::read_to_string(&leg_path).map_err(|e| format!("Read legacy profiles failed: {e}"))?;
-            serde_json::from_str(&data).unwrap_or_default()
+            // The file is deleted below, so a parse failure must stop here.
+            serde_json::from_str(&data).map_err(|e| {
+                format!("Saved profiles file '{}' is corrupt: {e}", leg_path.display())
+            })?
         } else {
             vec![]
         }
@@ -330,10 +350,10 @@ pub fn set_master_password(
     let payload_json = serde_json::to_string_pretty(&payload)
         .map_err(|e| format!("Serialize vault failed: {e}"))?;
 
-    fs::write(&enc_path, payload_json).map_err(|e| format!("Write vault.enc failed: {e}"))?;
+    write_atomic(&enc_path, payload_json.as_bytes())
+        .map_err(|e| format!("Write vault.enc failed: {e}"))?;
 
     // Delete unencrypted legacy connections.json to ensure no plain profiles remain on disk
-    let leg_path = legacy_connections_path()?;
     if leg_path.exists() {
         let _ = fs::remove_file(leg_path);
     }
@@ -352,25 +372,38 @@ pub fn recover_vault(
         return Err("New master password must be at least 6 characters".to_string());
     }
 
-    let totp_cfg = crate::totp::get_config();
-    if totp_cfg.enabled {
+    let code = if crate::totp::get_config()?.enabled {
         let code = totp_code
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
             .ok_or_else(|| "Two-factor authentication code required for vault recovery".to_string())?;
+        Some(code)
+    } else {
+        None
+    };
 
-        let valid = crate::totp::validate_login_code(code)?;
-        if !valid {
-            return Err("Invalid two-factor authentication code".to_string());
+    recover_vault_at(&vault_enc_path()?, state, recovery_key, new_password, || match code {
+        Some(code) if !crate::totp::validate_login_code(code)? => {
+            Err("Invalid two-factor authentication code".to_string())
         }
-    }
+        _ => Ok(()),
+    })
+}
 
-    let enc_path = vault_enc_path()?;
+/// `verify_2fa` runs only after the recovery key has proven correct (it may consume a single-use
+/// backup code) and always before anything is changed.
+fn recover_vault_at(
+    enc_path: &Path,
+    state: &VaultState,
+    recovery_key: &str,
+    new_password: &str,
+    verify_2fa: impl FnOnce() -> Result<(), String>,
+) -> Result<String, String> {
     if !enc_path.exists() {
         return Err("Vault is not encrypted".to_string());
     }
 
-    let payload_str = fs::read_to_string(&enc_path).map_err(|e| format!("Read vault failed: {e}"))?;
+    let payload_str = fs::read_to_string(enc_path).map_err(|e| format!("Read vault failed: {e}"))?;
     let payload: EncryptedVaultPayload = serde_json::from_str(&payload_str)
         .map_err(|e| format!("Parse vault metadata failed: {e}"))?;
 
@@ -388,6 +421,8 @@ pub fn recover_vault(
     let mut rng = rand::thread_rng();
     let mut salt = [0u8; SALT_LEN];
     rng.fill_bytes(&mut salt);
+
+    verify_2fa()?;
 
     let new_key = derive_key(new_password, &salt, PBKDF2_ROUNDS);
     let serialized = serde_json::to_vec_pretty(&connections)
@@ -416,7 +451,8 @@ pub fn recover_vault(
     let payload_json = serde_json::to_string_pretty(&new_payload)
         .map_err(|e| format!("Serialize vault failed: {e}"))?;
 
-    fs::write(&enc_path, payload_json).map_err(|e| format!("Write vault.enc failed: {e}"))?;
+    write_atomic(enc_path, payload_json.as_bytes())
+        .map_err(|e| format!("Write vault.enc failed: {e}"))?;
 
     state.set_key(new_key);
     Ok(new_recovery_token)
@@ -432,7 +468,8 @@ pub fn remove_master_password(state: &VaultState, current_password: &str) -> Res
     let leg_path = legacy_connections_path()?;
     let data = serde_json::to_string_pretty(&connections)
         .map_err(|e| format!("Serialize failed: {e}"))?;
-    fs::write(&leg_path, data).map_err(|e| format!("Write legacy file failed: {e}"))?;
+    write_atomic(&leg_path, data.as_bytes())
+        .map_err(|e| format!("Write legacy file failed: {e}"))?;
 
     fs::remove_file(&enc_path).map_err(|e| format!("Failed to remove vault.enc: {e}"))?;
     state.clear_key();
@@ -499,7 +536,7 @@ fn write_vault_connections(state: &VaultState, connections: &[SavedConnection]) 
         let leg_path = legacy_connections_path()?;
         let data = serde_json::to_string_pretty(connections)
             .map_err(|e| format!("Serialize failed: {e}"))?;
-        fs::write(&leg_path, data).map_err(|e| format!("Write failed: {e}"))?;
+        write_atomic(&leg_path, data.as_bytes()).map_err(|e| format!("Write failed: {e}"))?;
         return Ok(());
     }
 
@@ -531,7 +568,8 @@ fn write_vault_connections(state: &VaultState, connections: &[SavedConnection]) 
     let payload_json = serde_json::to_string_pretty(&payload)
         .map_err(|e| format!("Serialize vault failed: {e}"))?;
 
-    fs::write(&enc_path, payload_json).map_err(|e| format!("Write vault.enc failed: {e}"))
+    write_atomic(&enc_path, payload_json.as_bytes())
+        .map_err(|e| format!("Write vault.enc failed: {e}"))
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -608,6 +646,49 @@ mod tests {
         let wrong_key = generate_recovery_token();
         let result = recover_key_from_escrow(&escrow, &wrong_key);
         assert!(result.is_err());
+    }
+
+    fn temp_dir() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("shellferry-vault-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn corrupt_profiles_are_not_encrypted_away() {
+        let dir = temp_dir();
+        let legacy = dir.join("connections.json");
+        fs::write(&legacy, "[ truncated").unwrap();
+
+        let result = set_master_password_in(&dir, &VaultState::new(), None, "secret123");
+        assert!(result.unwrap_err().contains("corrupt"));
+        assert_eq!(fs::read_to_string(&legacy).unwrap(), "[ truncated");
+        assert!(!dir.join("vault.enc").exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn recovery_checks_key_before_second_factor() {
+        let dir = temp_dir();
+        let state = VaultState::new();
+        let token = set_master_password_in(&dir, &state, None, "secret123").unwrap();
+        let enc = dir.join("vault.enc");
+        let before = fs::read(&enc).unwrap();
+
+        // Wrong key: the backup code must not be consumed.
+        let wrong = recover_vault_at(&enc, &state, "OT-0000-0000-0000-0000", "newsecret", || {
+            panic!("2FA must not run for a wrong recovery key")
+        });
+        assert!(wrong.is_err());
+
+        // Right key, failed 2FA: nothing changes.
+        let denied = recover_vault_at(&enc, &state, &token, "newsecret", || Err("no".into()));
+        assert!(denied.is_err());
+        assert_eq!(fs::read(&enc).unwrap(), before);
+
+        recover_vault_at(&enc, &state, &token, "newsecret", || Ok(())).unwrap();
+        assert!(unlock_vault_at(&enc, &state, "newsecret").is_ok());
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

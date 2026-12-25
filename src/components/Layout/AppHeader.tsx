@@ -1,9 +1,23 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSessionStore } from '../../stores/sessionStore';
-import { Terminal, FolderTree, Columns, Plus, X, Server, RotateCw, XCircle, Settings, Bug } from 'lucide-react';
+import {
+  Terminal,
+  FolderTree,
+  Columns,
+  Plus,
+  X,
+  Server,
+  RotateCw,
+  XCircle,
+  Settings,
+  Bug,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
 import { SessionConfig } from '../../types';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useBugReportStore } from '../../stores/bugReportStore';
+import { focusRingCls } from '../Common/ui';
 
 interface AppHeaderProps {
   onOpenNewConnection: () => void;
@@ -42,17 +56,17 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenNewConnection }) => 
   }, []);
 
   return (
-    <header className="flex h-[38px] items-center justify-between px-3 bg-[#11111a] border-b border-[#2a2b38] select-none shrink-0 z-30">
+    <header className="flex h-[38px] items-center justify-between px-3 bg-app border-b border-line select-none shrink-0 z-30 gap-2">
       {/* Left: Brand + Tabs */}
-      <div className="flex items-center h-full gap-2 overflow-x-auto no-scrollbar">
+      <div className="flex items-center h-full gap-2 min-w-0 flex-1 overflow-x-auto no-scrollbar">
         {/* Logo / Brand -> Click to open Dashboard */}
         <button
           type="button"
           onClick={() => setCurrentSessionId(null)}
-          className={`flex items-center gap-2 px-2 py-1 -ml-1 rounded-md transition-colors cursor-pointer border ${
+          className={`flex items-center gap-2 px-2 py-1 -ml-1 rounded-md transition-colors cursor-pointer border shrink-0 ${focusRingCls} ${
             currentSessionId === null
-              ? 'bg-[#1e1e2d] border-[#2a2b38] text-white shadow-xs'
-              : 'border-transparent text-slate-300 hover:text-white hover:bg-[#1e1e2d]/60'
+              ? 'bg-surface border-line text-white shadow-xs'
+              : 'border-transparent text-slate-300 hover:text-white hover:bg-surface/60'
           }`}
           title="Go to Dashboard"
         >
@@ -60,7 +74,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenNewConnection }) => 
           <span className="text-xs font-semibold tracking-tight">ShellFerry</span>
         </button>
 
-        <div className="h-3.5 w-px bg-[#2a2b38] mx-0.5" />
+        <div className="h-3.5 w-px bg-line mx-0.5 shrink-0" />
 
         {/* Sessions Tab Bar */}
         <div className="flex items-center h-full gap-1 pt-1">
@@ -68,10 +82,18 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenNewConnection }) => 
             const isActive = session.id === currentSessionId;
             const isDead = session.status === 'disconnected';
             const isReconnecting = session.status === 'reconnecting';
+            const isConnecting = session.status === 'connecting';
+            const statusLabel = isDead
+              ? 'Disconnected'
+              : isReconnecting
+              ? 'Reconnecting'
+              : isConnecting
+              ? 'Connecting'
+              : 'Connected';
+
             return (
               <div
                 key={session.id}
-                onClick={() => setCurrentSessionId(session.id || null)}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   setTabContextMenu({
@@ -80,42 +102,55 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenNewConnection }) => 
                     session,
                   });
                 }}
-                className={`group relative flex items-center gap-2 px-3 h-[30px] rounded-t-md text-xs transition-colors cursor-pointer border-t border-x ${
+                className={`group relative flex items-center gap-1.5 px-2.5 h-[30px] rounded-t-md text-xs transition-colors border-t border-x shrink-0 ${
                   isActive
-                    ? 'bg-[#1e1e2d] text-white border-[#2a2b38] border-t-indigo-400 font-medium'
-                    : 'bg-[#11111a] text-slate-400 border-transparent hover:bg-[#181824] hover:text-slate-200'
+                    ? 'bg-surface text-white border-line border-t-indigo-400 font-medium'
+                    : 'bg-app text-slate-300 border-transparent hover:bg-surface-subtle hover:text-white'
                 }`}
-                title={
-                  isDead
-                    ? 'Session disconnected'
-                    : isReconnecting
-                    ? 'Auto-reconnecting...'
-                    : `${session.username}@${session.host}:${session.port}`
-                }
+                title={`${session.name} (${statusLabel}) — ${session.username}@${session.host}:${session.port}`}
               >
-                {/* Status Dot */}
-                <span
-                  className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                    isDead
-                      ? 'bg-rose-500'
-                      : isReconnecting
-                      ? 'bg-amber-400 animate-ping'
-                      : session.status === 'connecting'
-                      ? 'bg-amber-400 animate-pulse'
-                      : 'bg-emerald-400'
-                  }`}
-                />
-                <Server className={`h-3 w-3 shrink-0 ${isActive ? 'text-indigo-400' : 'text-slate-500'}`} />
-                <span className={`truncate max-w-[140px] font-mono text-[11px] ${isDead ? 'line-through text-slate-500' : ''}`}>
-                  {session.name}
-                </span>
                 <button
                   type="button"
+                  onClick={() => setCurrentSessionId(session.id || null)}
+                  className={`flex items-center gap-1.5 min-w-0 cursor-pointer rounded ${focusRingCls}`}
+                >
+                  {isDead ? (
+                    <WifiOff className="h-3 w-3 text-rose-400 shrink-0" aria-hidden="true" />
+                  ) : isReconnecting || isConnecting ? (
+                    <RotateCw className="h-3 w-3 text-amber-400 animate-spin shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Wifi className="h-3 w-3 text-emerald-400 shrink-0" aria-hidden="true" />
+                  )}
+                  <Server className={`h-3 w-3 shrink-0 hidden sm:block ${isActive ? 'text-indigo-400' : 'text-slate-400'}`} aria-hidden="true" />
+                  <span className={`truncate max-w-[130px] font-mono text-xs ${isDead ? 'line-through text-slate-400' : ''}`}>
+                    {session.name}
+                  </span>
+                  <span className="sr-only">({statusLabel})</span>
+                </button>
+
+                {isDead && session.id && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      reconnectSession(session.id!);
+                    }}
+                    aria-label={`Reconnect ${session.name}`}
+                    title="Reconnect"
+                    className={`rounded p-0.5 text-indigo-300 hover:text-white hover:bg-surface-hover transition-colors cursor-pointer ${focusRingCls}`}
+                  >
+                    <RotateCw className="h-3 w-3" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  aria-label={`Close tab ${session.name}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (session.id) disconnectSession(session.id);
                   }}
-                  className="rounded p-0.5 text-slate-500 hover:text-rose-400 hover:bg-white/10 transition-colors"
+                  className={`rounded p-0.5 text-slate-400 hover:text-rose-400 hover:bg-white/10 transition-colors cursor-pointer ${focusRingCls}`}
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -126,7 +161,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenNewConnection }) => 
           <button
             type="button"
             onClick={onOpenNewConnection}
-            className="flex items-center justify-center h-[28px] px-2 rounded-md text-slate-400 hover:text-white hover:bg-[#1e1e2d] transition-colors"
+            aria-label="New connection"
+            className={`flex items-center justify-center h-[28px] px-2 rounded-md text-slate-300 hover:text-white hover:bg-surface transition-colors cursor-pointer shrink-0 ${focusRingCls}`}
             title="New Connection"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -135,16 +171,18 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenNewConnection }) => 
       </div>
 
       {/* Right: View toggles & Settings */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 shrink-0">
         {currentSessionId && (
-          <div className="flex items-center p-0.5 rounded-md bg-[#1e1e2d] border border-[#2a2b38]">
+          <div className="flex items-center p-0.5 rounded-md bg-surface border border-line">
             <button
               type="button"
               onClick={() => setViewMode('terminal')}
-              className={`p-1.5 rounded text-xs transition-colors ${
+              aria-label="Terminal view"
+              aria-pressed={viewMode === 'terminal'}
+              className={`p-1.5 rounded text-xs transition-colors cursor-pointer ${focusRingCls} ${
                 viewMode === 'terminal'
-                  ? 'bg-[#2a2b38] text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-surface-hover text-white'
+                  : 'text-slate-300 hover:text-white'
               }`}
               title="Terminal"
             >
@@ -153,10 +191,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenNewConnection }) => 
             <button
               type="button"
               onClick={() => setViewMode('split')}
-              className={`p-1.5 rounded text-xs transition-colors ${
+              aria-label="Split view (Terminal and SFTP)"
+              aria-pressed={viewMode === 'split'}
+              className={`p-1.5 rounded text-xs transition-colors cursor-pointer ${focusRingCls} ${
                 viewMode === 'split'
-                  ? 'bg-[#2a2b38] text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-surface-hover text-white'
+                  : 'text-slate-300 hover:text-white'
               }`}
               title="Split (Terminal + SFTP)"
             >
@@ -165,10 +205,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenNewConnection }) => 
             <button
               type="button"
               onClick={() => setViewMode('sftp')}
-              className={`p-1.5 rounded text-xs transition-colors ${
+              aria-label="SFTP Explorer view"
+              aria-pressed={viewMode === 'sftp'}
+              className={`p-1.5 rounded text-xs transition-colors cursor-pointer ${focusRingCls} ${
                 viewMode === 'sftp'
-                  ? 'bg-[#2a2b38] text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-surface-hover text-white'
+                  : 'text-slate-300 hover:text-white'
               }`}
               title="SFTP Explorer"
             >
@@ -180,7 +222,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenNewConnection }) => 
         <button
           type="button"
           onClick={() => useBugReportStore.getState().openBugReport()}
-          className="flex items-center justify-center h-[28px] w-[28px] rounded-md text-slate-400 hover:text-white hover:bg-[#1e1e2d] transition-colors cursor-pointer"
+          aria-label="Report bug or send feedback"
+          className={`flex items-center justify-center h-[28px] w-[28px] rounded-md text-slate-300 hover:text-white hover:bg-surface transition-colors cursor-pointer ${focusRingCls}`}
           title="Report Bug / Send Feedback"
         >
           <Bug className="h-3.5 w-3.5" />
@@ -189,7 +232,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenNewConnection }) => 
         <button
           type="button"
           onClick={() => useSettingsStore.getState().openSettings()}
-          className="flex items-center justify-center h-[28px] w-[28px] rounded-md text-slate-400 hover:text-white hover:bg-[#1e1e2d] transition-colors cursor-pointer"
+          aria-label="Settings"
+          className={`flex items-center justify-center h-[28px] w-[28px] rounded-md text-slate-300 hover:text-white hover:bg-surface transition-colors cursor-pointer ${focusRingCls}`}
           title="Settings (Cmd+,)"
         >
           <Settings className="h-3.5 w-3.5" />
@@ -200,27 +244,29 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenNewConnection }) => 
       {tabContextMenu && (
         <div
           ref={menuRef}
+          role="menu"
           style={{ top: tabContextMenu.y + 4, left: tabContextMenu.x }}
-          className="fixed z-50 min-w-[150px] rounded-md bg-[#181824] border border-[#2e2f42] p-1 shadow-2xl text-xs text-slate-300 font-sans select-none animate-in fade-in zoom-in-95 duration-75"
+          className="fixed z-50 min-w-[160px] rounded-md bg-surface-subtle border border-line p-1 shadow-2xl text-xs text-slate-200 font-sans select-none"
         >
           {(tabContextMenu.session.status === 'disconnected' ||
             tabContextMenu.session.status === 'reconnecting') && (
             <button
               type="button"
+              role="menuitem"
               onClick={async () => {
                 const s = tabContextMenu.session;
                 setTabContextMenu(null);
-                try {
-                  if (s.id) {
-                    await reconnectSession(s.id);
-                  } else {
+                if (s.id) {
+                  await reconnectSession(s.id);
+                } else {
+                  try {
                     await connectSession(s);
+                  } catch {
+                    // error shown in session store
                   }
-                } catch {
-                  // error shown in session store
                 }
               }}
-              className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left"
+              className={`flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left ${focusRingCls}`}
             >
               <RotateCw className="h-3.5 w-3.5 text-emerald-400" />
               <span>Reconnect</span>
@@ -229,12 +275,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenNewConnection }) => 
 
           <button
             type="button"
+            role="menuitem"
             onClick={() => {
               const id = tabContextMenu.session.id;
               setTabContextMenu(null);
               if (id) disconnectSession(id);
             }}
-            className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left"
+            className={`flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left ${focusRingCls}`}
           >
             <X className="h-3.5 w-3.5" />
             <span>Close Tab</span>
@@ -243,27 +290,29 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onOpenNewConnection }) => 
           {activeSessions.length > 1 && (
             <button
               type="button"
+              role="menuitem"
               onClick={() => {
                 const id = tabContextMenu.session.id;
                 setTabContextMenu(null);
                 if (id) disconnectOtherSessions(id);
               }}
-              className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left"
+              className={`flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer text-left ${focusRingCls}`}
             >
               <XCircle className="h-3.5 w-3.5" />
               <span>Close Other Tabs</span>
             </button>
           )}
 
-          <div className="my-1 border-t border-[#252636]" />
+          <div className="my-1 border-t border-line" />
 
           <button
             type="button"
+            role="menuitem"
             onClick={() => {
               setTabContextMenu(null);
               disconnectAllSessions();
             }}
-            className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-rose-600 hover:text-white text-rose-300 transition-colors cursor-pointer text-left"
+            className={`flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-rose-600 hover:text-white text-rose-300 transition-colors cursor-pointer text-left ${focusRingCls}`}
           >
             <XCircle className="h-3.5 w-3.5" />
             <span>Close All Tabs</span>

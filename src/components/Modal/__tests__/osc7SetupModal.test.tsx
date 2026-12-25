@@ -133,10 +133,7 @@ describe('Osc7SetupModal', () => {
     const onClose = vi.fn();
     const element = Osc7SetupModal({ isOpen: true, onClose }) as React.ReactElement<any>;
 
-    // Outer backdrop -> card dialog -> body
-    const card = element.props.children;
-    const body = card.props.children[1];
-    // body children: [0: description, 1: tabs container, 2: content block, 3: action row]
+    const body = element.props.children[1];
     const tabsContainer = body.props.children[1];
     const [, zshTab, fishTab] = tabsContainer.props.children;
 
@@ -168,8 +165,7 @@ describe('Osc7SetupModal', () => {
     const onClose = vi.fn();
     const element = Osc7SetupModal({ isOpen: true, onClose }) as React.ReactElement<any>;
 
-    const card = element.props.children;
-    const header = card.props.children[0];
+    const header = element.props.children[0];
     const closeBtn = header.props.children[1];
     expect(closeBtn.props['aria-label']).toBe('Close');
 
@@ -177,23 +173,12 @@ describe('Osc7SetupModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('handles backdrop click dismissal', () => {
+  it('passes onClose and dismissible props to Dialog for backdrop/Escape handling', () => {
     const onClose = vi.fn();
     const element = Osc7SetupModal({ isOpen: true, onClose }) as React.ReactElement<any>;
-
-    // Backdrop click on outer container
-    const backdropEvent = {
-      target: 'backdrop-ref',
-      currentTarget: 'backdrop-ref',
-    };
-    element.props.onClick(backdropEvent);
-    expect(onClose).toHaveBeenCalledTimes(1);
-
-    // Inner dialog container click should stop propagation
-    const innerStopPropagation = vi.fn();
-    const card = element.props.children;
-    card.props.onClick({ stopPropagation: innerStopPropagation });
-    expect(innerStopPropagation).toHaveBeenCalledTimes(1);
+    expect(element.props.isOpen).toBe(true);
+    expect(element.props.onClose).toBe(onClose);
+    expect(element.props.dismissible).not.toBe(false);
   });
 
   it('copies active shell snippet to clipboard on copy click and shows Copied! text', async () => {
@@ -201,8 +186,7 @@ describe('Osc7SetupModal', () => {
     currentTab = 'bash';
     const element = Osc7SetupModal({ isOpen: true, onClose }) as React.ReactElement<any>;
 
-    const card = element.props.children;
-    const body = card.props.children[1];
+    const body = element.props.children[1];
     const actionRow = body.props.children[3];
     const copyButton = actionRow.props.children[0];
 
@@ -222,8 +206,7 @@ describe('Osc7SetupModal', () => {
     currentTab = 'zsh';
     const element = Osc7SetupModal({ isOpen: true, onClose, defaultTab: 'zsh' }) as React.ReactElement<any>;
 
-    const card = element.props.children;
-    const body = card.props.children[1];
+    const body = element.props.children[1];
     const actionRow = body.props.children[3];
     const copyButton = actionRow.props.children[0];
 
@@ -236,8 +219,7 @@ describe('Osc7SetupModal', () => {
     currentTab = 'fish';
     const element = Osc7SetupModal({ isOpen: true, onClose, defaultTab: 'fish' }) as React.ReactElement<any>;
 
-    const card = element.props.children;
-    const body = card.props.children[1];
+    const body = element.props.children[1];
     const actionRow = body.props.children[3];
     const copyButton = actionRow.props.children[0];
 
@@ -245,22 +227,11 @@ describe('Osc7SetupModal', () => {
     expect(mockWriteText).toHaveBeenCalledWith(SHELL_CONFIGS.fish.snippet);
   });
 
-  it('registers Escape key listener on window and calls onClose when Escape is pressed', () => {
+  it('renders native dialog element with accessible title', () => {
     const onClose = vi.fn();
-    Osc7SetupModal({ isOpen: true, onClose });
-    expect(mockAddEventListener).toHaveBeenCalledWith('keydown', expect.any(Function));
-
-    // Retrieve the keydown handler registered by the component
-    const call = mockAddEventListener.mock.calls.find((c) => c[0] === 'keydown');
-    expect(call).toBeDefined();
-    const keydownHandler = call![1];
-
-    // Non-Escape key does not call onClose
-    keydownHandler({ key: 'Enter' });
-    expect(onClose).not.toHaveBeenCalled();
-
-    // Escape key calls onClose
-    keydownHandler({ key: 'Escape' });
-    expect(onClose).toHaveBeenCalledTimes(1);
+    const html = renderToStaticMarkup(Osc7SetupModal({ isOpen: true, onClose }) as React.ReactElement);
+    expect(html).toContain('<dialog');
+    expect(html).toContain('aria-labelledby="osc7-modal-title"');
+    expect(html).toContain('id="osc7-modal-title"');
   });
 });

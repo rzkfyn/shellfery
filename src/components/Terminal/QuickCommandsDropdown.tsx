@@ -4,6 +4,8 @@ import { QuickCommand } from '../../types';
 import { tauriApi } from '../../services/tauri';
 import { useSavedConnectionStore } from '../../stores/savedConnectionStore';
 
+import { focusRingCls } from '../Common/ui';
+
 interface QuickCommandsDropdownProps {
   sessionId: string;
   hostName?: string;
@@ -104,10 +106,10 @@ export const QuickCommandsDropdown: React.FC<QuickCommandsDropdownProps> = ({
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-sans font-medium transition-colors cursor-pointer border ${
+        className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-sans font-medium transition-colors cursor-pointer border shrink-0 ${focusRingCls} ${
           isOpen
             ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-            : 'bg-[#1e1e2d] text-slate-300 border-[#2a2b38] hover:text-white hover:border-slate-500'
+            : 'bg-surface text-slate-200 border-line hover:text-white hover:border-slate-500'
         }`}
         title="Quick Commands"
       >
@@ -116,16 +118,16 @@ export const QuickCommandsDropdown: React.FC<QuickCommandsDropdownProps> = ({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 mt-1.5 w-64 rounded-md bg-[#141420] border border-[#2a2b38] shadow-2xl z-50 overflow-hidden text-xs">
-          <div className="flex items-center justify-between px-3 py-1.5 border-b border-[#2a2b38] bg-[#11111a]">
-            <span className="font-semibold text-slate-300 flex items-center gap-1.5 text-[11px]">
+        <div className="absolute left-0 mt-1.5 w-64 rounded-md bg-surface-subtle border border-line shadow-2xl z-50 overflow-hidden text-xs">
+          <div className="flex items-center justify-between px-3 py-1.5 border-b border-line bg-app">
+            <span className="font-semibold text-slate-200 flex items-center gap-1.5 text-xs">
               <Zap className="h-3 w-3 text-amber-400" />
               Quick Commands
             </span>
             <button
               type="button"
               onClick={() => setIsAdding(!isAdding)}
-              className="text-[10px] text-amber-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+              className={`text-[11px] text-amber-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer rounded ${focusRingCls}`}
             >
               {isAdding ? <X className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
               <span>{isAdding ? 'Cancel' : 'Add'}</span>
@@ -133,26 +135,28 @@ export const QuickCommandsDropdown: React.FC<QuickCommandsDropdownProps> = ({
           </div>
 
           {isAdding && (
-            <form onSubmit={handleAddCommand} className="p-2 border-b border-[#2a2b38] bg-[#181826] space-y-1.5">
+            <form onSubmit={handleAddCommand} className="p-2 border-b border-line bg-surface-subtle space-y-1.5">
               <input
                 type="text"
+                aria-label="Command label"
                 placeholder="Label (e.g. Restart Nginx)"
                 value={newLabel}
                 onChange={(e) => setNewLabel(e.target.value)}
-                className="w-full bg-[#11111a] border border-[#2a2b38] rounded px-2 py-1 text-[11px] text-white outline-none focus:border-amber-500"
+                className="w-full bg-app border border-line rounded px-2 py-1 text-xs text-white outline-none focus:border-amber-500"
                 autoFocus
               />
               <input
                 type="text"
+                aria-label="Shell command"
                 placeholder="Command (e.g. systemctl restart nginx)"
                 value={newCommand}
                 onChange={(e) => setNewCommand(e.target.value)}
-                className="w-full bg-[#11111a] border border-[#2a2b38] rounded px-2 py-1 text-[11px] text-amber-300 font-mono outline-none focus:border-amber-500"
+                className="w-full bg-app border border-line rounded px-2 py-1 text-xs text-amber-300 font-mono outline-none focus:border-amber-500"
               />
               <button
                 type="submit"
                 disabled={!newLabel.trim() || !newCommand.trim()}
-                className="w-full py-1 rounded bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-black font-semibold text-[10px] transition-colors"
+                className="w-full py-1 rounded bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-black font-semibold text-xs transition-colors cursor-pointer"
               >
                 Save Snippet
               </button>
@@ -163,7 +167,7 @@ export const QuickCommandsDropdown: React.FC<QuickCommandsDropdownProps> = ({
             {/* Custom Commands */}
             {activeCustomList.length > 0 && (
               <div className="mb-1">
-                <div className="px-3 py-1 text-[9px] font-mono text-slate-500 uppercase tracking-wider">
+                <div className="px-3 py-1 text-[11px] font-mono text-slate-400 uppercase tracking-wider">
                   Host Commands
                 </div>
                 {activeCustomList.map((cmd) => (
@@ -174,18 +178,19 @@ export const QuickCommandsDropdown: React.FC<QuickCommandsDropdownProps> = ({
                     className="flex items-center justify-between px-3 py-1.5 hover:bg-amber-500/15 cursor-pointer group transition-colors"
                   >
                     <div className="min-w-0 pr-2">
-                      <div className="font-medium text-slate-200 group-hover:text-amber-300 text-[11px] truncate">
+                      <div className="font-medium text-slate-100 group-hover:text-amber-300 text-xs truncate">
                         {cmd.label}
                       </div>
-                      <div className="font-mono text-[9px] text-slate-500 group-hover:text-amber-200/70 truncate">
+                      <div className="font-mono text-[11px] text-slate-400 group-hover:text-amber-200/80 truncate">
                         {cmd.command}
                       </div>
                     </div>
                     {savedConn && (
                       <button
                         type="button"
+                        aria-label={`Delete command ${cmd.label}`}
                         onClick={(e) => handleDeleteCommand(cmd.id, e)}
-                        className="text-slate-500 hover:text-rose-400 p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                        className={`text-slate-400 hover:text-rose-400 p-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 transition-opacity cursor-pointer rounded ${focusRingCls}`}
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
@@ -197,7 +202,7 @@ export const QuickCommandsDropdown: React.FC<QuickCommandsDropdownProps> = ({
 
             {/* Default Snippets */}
             <div>
-              <div className="px-3 py-1 text-[9px] font-mono text-slate-500 uppercase tracking-wider">
+              <div className="px-3 py-1 text-[11px] font-mono text-slate-400 uppercase tracking-wider">
                 System Snippets
               </div>
               {DEFAULT_COMMANDS.map((cmd) => (
@@ -205,17 +210,17 @@ export const QuickCommandsDropdown: React.FC<QuickCommandsDropdownProps> = ({
                   key={cmd.label}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => executeCommand(cmd.command)}
-                  className="flex items-center justify-between px-3 py-1.5 hover:bg-[#1e1e2d] cursor-pointer group transition-colors"
+                  className="flex items-center justify-between px-3 py-1.5 hover:bg-surface cursor-pointer group transition-colors"
                 >
                   <div className="min-w-0 pr-2">
-                    <div className="font-medium text-slate-300 group-hover:text-white text-[11px] truncate">
+                    <div className="font-medium text-slate-200 group-hover:text-white text-xs truncate">
                       {cmd.label}
                     </div>
-                    <div className="font-mono text-[9px] text-slate-500 group-hover:text-slate-400 truncate">
+                    <div className="font-mono text-[11px] text-slate-400 group-hover:text-slate-300 truncate">
                       {cmd.command}
                     </div>
                   </div>
-                  <ChevronRight className="h-3 w-3 text-slate-600 group-hover:text-slate-300 shrink-0" />
+                  <ChevronRight className="h-3 w-3 text-slate-500 group-hover:text-slate-200 shrink-0" />
                 </div>
               ))}
             </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { ShieldCheck, X, Copy, Check, AlertCircle, Fingerprint, KeyRound, ChevronDown } from 'lucide-react';
 import QRCode from 'qrcode';
 import { tauriApi } from '../../services/tauri';
@@ -6,6 +6,17 @@ import { TotpConfig, TotpSetupInfo } from '../../types';
 import { useTotpStore } from '../../stores/totpStore';
 import { useBiometricStore } from '../../stores/biometricStore';
 import { getBiometricName } from '../../utils/platform';
+import { Dialog } from '../Common/Dialog';
+import {
+  btnPrimaryCls,
+  btnSecondaryCls,
+  btnDangerCls,
+  iconBtnCls,
+  inputCls,
+  selectCls,
+  sectionCardCls,
+  focusRingCls,
+} from '../Common/ui';
 
 export const IDLE_PRESETS = [0, 5, 15, 30, 60];
 export const MIN_IDLE_MINS = 1;
@@ -36,6 +47,10 @@ export const TotpModal: React.FC<TotpModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [biometricLoading, setBiometricLoading] = useState(false);
+  const [needsRecoveryPrompt, setNeedsRecoveryPrompt] = useState(false);
+
+  const idPrefix = useId();
+  const titleId = `${idPrefix}-title`;
 
   const {
     isAvailable: isBiometricAvailable,
@@ -80,6 +95,7 @@ export const TotpModal: React.FC<TotpModalProps> = ({
       setBackupCodes(null);
       setError(null);
       setDisableCode('');
+      setNeedsRecoveryPrompt(false);
       return;
     }
 
@@ -147,8 +163,13 @@ export const TotpModal: React.FC<TotpModalProps> = ({
     setError(null);
     try {
       await tauriApi.totpDisable(disableCode);
+      setDisableCode('');
       onConfigChange();
-      onClose();
+      if (isBiometricEnabled) {
+        setNeedsRecoveryPrompt(true);
+      } else {
+        onClose();
+      }
     } catch (err: any) {
       setError(err?.message || String(err));
     } finally {
@@ -183,6 +204,7 @@ export const TotpModal: React.FC<TotpModalProps> = ({
       );
       if (verified) {
         const codes = await tauriApi.totpGenerateEmergencyRecoveryCodes();
+        setNeedsRecoveryPrompt(false);
         setBackupCodes(codes);
         onConfigChange();
       } else {
@@ -196,316 +218,347 @@ export const TotpModal: React.FC<TotpModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150 p-4">
-      <div className="w-full max-w-md rounded-xl bg-[#181824] border border-[#2a2b38] p-5 shadow-2xl text-slate-200">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-[#2a2b38]">
-          <div>
-            <h3 className="text-sm font-semibold text-white">App Security & 2FA</h3>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              {config.enabled ? 'Two-factor authentication is active' : 'Secure ShellFerry with an Authenticator App'}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-          >
+    <Dialog
+      isOpen={isOpen}
+      onClose={backupCodes ? undefined : onClose}
+      dismissible={!backupCodes}
+      ariaLabelledBy={titleId}
+      maxWidthClass="max-w-md"
+      className="p-5 overflow-y-auto select-none"
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between pb-3 border-b border-line">
+        <div>
+          <h3 id={titleId} className="text-sm font-semibold text-white">
+            App Security & 2FA
+          </h3>
+          <p className="text-xs text-slate-400 mt-0.5">
+            {config.enabled ? 'Two-factor authentication is active' : 'Secure ShellFerry with an Authenticator App'}
+          </p>
+        </div>
+        {!backupCodes && (
+          <button type="button" onClick={onClose} aria-label="Close" className={iconBtnCls}>
             <X className="h-4 w-4" />
           </button>
-        </div>
+        )}
+      </div>
 
-        {/* Enabled State Management */}
-        {config.enabled && !backupCodes ? (
-          <div className="mt-4 space-y-4">
-            {/* Settings Card */}
-            <div className="rounded-lg bg-[#11111a] border border-[#2a2b38] divide-y divide-[#262738] overflow-hidden">
-              {/* Row 1: Biometrics / Passkey */}
-              {isBiometricAvailable && (
-                <div className="flex items-center justify-between p-3.5 gap-3">
-                  <div className="flex items-center gap-3">
-                    <Fingerprint className="h-4 w-4 text-slate-400 shrink-0" />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium text-slate-200">
-                          {getBiometricName()} / Passkey
+      {/* Post-TOTP-disable prompt when biometric lock remains enabled without backup codes */}
+      {needsRecoveryPrompt && !backupCodes ? (
+        <div className="mt-4 space-y-4">
+          <div
+            role="alert"
+            className="flex items-start gap-2 p-3 rounded-lg bg-amber-950/30 border border-amber-800/40 text-xs text-amber-200"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
+            <div>
+              <p className="font-semibold text-white">Recovery codes were cleared</p>
+              <p className="text-xs text-amber-200/90 mt-1">
+                2FA was disabled, so your backup recovery codes have been removed. Because {getBiometricName()} / Passkey lock is still enabled, generate new emergency recovery codes so you don&apos;t get locked out if biometrics reset.
+              </p>
+            </div>
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="flex items-center gap-1.5 text-xs text-rose-300 bg-rose-950/40 p-2 rounded border border-rose-800/40"
+            >
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setNeedsRecoveryPrompt(false);
+                onClose();
+              }}
+              className={btnSecondaryCls}
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={handleGenerateRecoveryCodes}
+              disabled={biometricLoading}
+              className={btnPrimaryCls}
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>{biometricLoading ? 'Verifying...' : 'Generate Recovery Codes'}</span>
+            </button>
+          </div>
+        </div>
+      ) : config.enabled && !backupCodes ? (
+        <div className="mt-4 space-y-4">
+          <div className={sectionCardCls}>
+            {isBiometricAvailable && (
+              <div className="flex items-center justify-between p-3.5 gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Fingerprint className="h-4 w-4 text-slate-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-medium text-slate-100">
+                        {getBiometricName()} / Passkey
+                      </span>
+                      {isBiometricEnabled && (
+                        <span className="flex items-center gap-1 text-[11px] text-emerald-400 font-medium">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                          Active
                         </span>
-                        {isBiometricEnabled && (
-                          <span className="flex items-center gap-1 text-[10px] text-emerald-400 font-medium">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                            Active
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        Unlock using biometric authentication alongside 2FA
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Unlock using biometric authentication alongside 2FA
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleToggleBiometric}
+                  disabled={biometricLoading}
+                  className={isBiometricEnabled ? `${btnSecondaryCls} shrink-0` : `${btnPrimaryCls} shrink-0`}
+                >
+                  {biometricLoading ? 'Verifying...' : isBiometricEnabled ? 'Disable' : 'Enable'}
+                </button>
+              </div>
+            )}
+
+            {isBiometricEnabled && (
+              <div className="p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <KeyRound className="h-4 w-4 text-slate-400 shrink-0" />
+                    <div>
+                      <span className="text-xs font-medium text-slate-100">
+                        Emergency Recovery Kit
+                      </span>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Backup codes in case biometrics or device reset
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleToggleBiometric}
-                    disabled={biometricLoading}
-                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer shrink-0 ${
-                      isBiometricEnabled
-                        ? 'bg-[#1e1e2d] border border-[#2a2b38] text-slate-300 hover:text-white hover:border-slate-500'
-                        : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm'
-                    }`}
-                  >
-                    {biometricLoading
-                      ? 'Verifying...'
-                      : isBiometricEnabled
-                      ? 'Disable'
-                      : 'Enable'}
-                  </button>
+                  <span className="text-[11px] font-mono shrink-0">
+                    {config.hasBackupCodes ? (
+                      <span className="text-emerald-400 font-medium flex items-center gap-1">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        Configured
+                      </span>
+                    ) : (
+                      <span className="text-amber-400 font-medium flex items-center gap-1">
+                        <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                        Missing
+                      </span>
+                    )}
+                  </span>
                 </div>
-              )}
-
-              {/* Row 2: Emergency Recovery Codes */}
-              {isBiometricEnabled && (
-                <div className="p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <KeyRound className="h-4 w-4 text-slate-400 shrink-0" />
-                      <div>
-                        <span className="text-xs font-medium text-slate-200">
-                          Emergency Recovery Kit
-                        </span>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Backup codes in case biometrics or device reset
-                        </p>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-mono text-slate-400">
-                      {config.hasBackupCodes ? (
-                        <span className="text-emerald-400 font-medium flex items-center gap-1">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                          Configured
-                        </span>
-                      ) : (
-                        <span className="text-amber-400 font-medium flex items-center gap-1">
-                          <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-                          Missing
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleGenerateRecoveryCodes}
-                    disabled={biometricLoading}
-                    className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-[#1e1e2d] border border-[#2a2b38] hover:border-slate-500 text-slate-300 hover:text-white text-xs font-medium transition-colors cursor-pointer"
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5 text-slate-400" />
-                    <span>
-                      {biometricLoading
-                        ? `Verifying with ${getBiometricName()}...`
-                        : config.hasBackupCodes
-                        ? 'Regenerate Emergency Codes'
-                        : 'Generate Emergency Codes'}
-                    </span>
-                  </button>
-                </div>
-              )}
-
-              {/* Row 3: Auto-Lock Timeout */}
-              <div className="flex items-center justify-between p-3.5 gap-4">
-                <div>
-                  <span className="text-xs font-medium text-slate-200">Auto-Lock on Idle</span>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    Lock workspace after inactivity
-                  </p>
-                </div>
-                <div className="relative w-44 shrink-0">
-                  <select
-                    value={customMode ? 'custom' : selectedTimeout}
-                    onChange={(e) => {
-                      if (e.target.value === 'custom') {
-                        setCustomMode(true);
-                        setCustomValue(String(selectedTimeout > 0 ? selectedTimeout : 15));
-                      } else {
-                        setCustomMode(false);
-                        handleSaveTimeout(Number(e.target.value));
-                      }
-                    }}
-                    className="w-full rounded-md bg-[#181824] border border-[#2a2b38] focus:border-indigo-500/80 pl-3 pr-8 py-1.5 text-xs text-slate-100 outline-none transition-colors appearance-none cursor-pointer"
-                  >
-                    <option value={5} className="bg-[#181824] text-slate-200">5 Minutes</option>
-                    <option value={15} className="bg-[#181824] text-slate-200">15 Minutes (Default)</option>
-                    <option value={30} className="bg-[#181824] text-slate-200">30 Minutes</option>
-                    <option value={60} className="bg-[#181824] text-slate-200">1 Hour</option>
-                    <option value={0} className="bg-[#181824] text-slate-200">Disabled (Manual only)</option>
-                    <option value="custom" className="bg-[#181824] text-slate-200">Custom…</option>
-                  </select>
-                  <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
-                  {customMode && (
-                    <div className="flex items-center gap-2 mt-2">
-                      <input
-                        type="number"
-                        min={MIN_IDLE_MINS}
-                        max={MAX_IDLE_MINS}
-                        value={customValue}
-                        onChange={(e) => setCustomValue(e.target.value)}
-                        onBlur={commitCustom}
-                        onKeyDown={(e) => { if (e.key === 'Enter') commitCustom(); }}
-                        className="w-20 rounded-md bg-[#181824] border border-[#2a2b38] focus:border-indigo-500/80 px-2 py-1.5 text-xs text-slate-100 outline-none"
-                      />
-                      <span className="text-[11px] text-slate-400">minutes (1–1440)</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Disable 2FA Section */}
-            <form onSubmit={handleDisableTotp} className="pt-3 border-t border-[#262738] space-y-2">
-              <label className="block text-xs font-medium text-slate-400">
-                Disable Two-Factor Authentication
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={disableCode}
-                  onChange={(e) => setDisableCode(e.target.value)}
-                  placeholder="Enter 6-digit code or backup code"
-                  className="flex-1 rounded-md bg-[#11111a] border border-[#2a2b38] focus:border-rose-500/80 px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 outline-none transition-colors"
-                />
                 <button
-                  type="submit"
-                  disabled={isLoading || !disableCode}
-                  className="px-3.5 py-1.5 text-xs font-medium rounded-md bg-rose-600/80 hover:bg-rose-600 text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  type="button"
+                  onClick={handleGenerateRecoveryCodes}
+                  disabled={biometricLoading}
+                  className={`${btnSecondaryCls} w-full`}
                 >
-                  {isLoading ? 'Checking...' : 'Disable 2FA'}
+                  <ShieldCheck className="h-3.5 w-3.5 text-slate-400" />
+                  <span>
+                    {biometricLoading
+                      ? `Verifying with ${getBiometricName()}...`
+                      : config.hasBackupCodes
+                      ? 'Regenerate Emergency Codes'
+                      : 'Generate Emergency Codes'}
+                  </span>
                 </button>
               </div>
-              {error && (
-                <div className="flex items-center gap-1.5 text-xs text-rose-400 bg-rose-950/40 p-2 rounded-md border border-rose-800/40">
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
-            </form>
-          </div>
-        ) : backupCodes ? (
-          /* Backup codes display after successful activation */
-          <div className="mt-4 space-y-3">
-            <div className="flex items-center gap-2 text-xs text-emerald-400 font-semibold">
-              <Check className="h-4 w-4" />
-              <span>2FA Activated Successfully!</span>
-            </div>
-            <p className="text-xs text-slate-300">
-              Save these one-time recovery backup codes in a safe place. You can use them to unlock ShellFerry if you lose your phone:
-            </p>
-
-            <div className="grid grid-cols-2 gap-2 p-3 rounded bg-[#11111a] border border-[#262738] font-mono text-xs text-slate-200">
-              {backupCodes.map((c, i) => (
-                <div key={i} className="text-center py-1 bg-[#181824] rounded border border-[#222332]">
-                  {c}
-                </div>
-              ))}
-            </div>
-
-            <div className="flex justify-between items-center pt-2">
-              <button
-                type="button"
-                onClick={handleCopyBackupCodes}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded bg-[#252636] hover:bg-[#2e3046] text-slate-200 transition-colors cursor-pointer"
-              >
-                {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>{copied ? 'Copied!' : 'Copy All Codes'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-1.5 text-xs font-medium rounded bg-indigo-600 hover:bg-indigo-500 text-white transition-colors cursor-pointer"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        ) : (
-          /* Setup / Activation view */
-          <form onSubmit={handleEnableTotp} className="mt-4 space-y-3">
-            <p className="text-xs text-slate-300">
-              Scan barcode or enter key in your authenticator app (Google Authenticator, Aegis, 1Password, etc.):
-            </p>
-
-            {/* QR Code display */}
-            {qrDataUrl && (
-              <div className="flex flex-col items-center justify-center p-3 rounded bg-[#11111a] border border-[#262738]">
-                <img
-                  src={qrDataUrl}
-                  alt="2FA QR Code"
-                  className="h-36 w-36 rounded bg-white p-1.5 shadow-md"
-                />
-                <span className="text-[10.5px] text-slate-400 mt-1.5">
-                  Scan with Authenticator app camera
-                </span>
-              </div>
             )}
 
-            {/* Secret key box */}
-            {setupInfo && (
-              <div className="p-3 rounded bg-[#11111a] border border-[#262738] space-y-2">
-                <div className="flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Secret Key:</span>
-                  <button
-                    type="button"
-                    onClick={handleCopySecret}
-                    className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 cursor-pointer"
-                  >
-                    {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                    <span>{copied ? 'Copied' : 'Copy'}</span>
-                  </button>
-                </div>
-                <div className="font-mono text-xs text-slate-100 font-semibold tracking-wider select-all break-all">
-                  {setupInfo.secret}
-                </div>
+            <div className="flex items-center justify-between p-3.5 gap-4">
+              <div>
+                <label htmlFor={`${idPrefix}-timeout`} className="text-xs font-medium text-slate-100">
+                  Auto-Lock on Idle
+                </label>
+                <p className="text-xs text-slate-400 mt-0.5">Lock workspace after inactivity</p>
               </div>
-            )}
+              <div className="relative w-44 shrink-0">
+                <select
+                  id={`${idPrefix}-timeout`}
+                  value={customMode ? 'custom' : selectedTimeout}
+                  onChange={(e) => {
+                    if (e.target.value === 'custom') {
+                      setCustomMode(true);
+                      setCustomValue(String(selectedTimeout > 0 ? selectedTimeout : 15));
+                    } else {
+                      setCustomMode(false);
+                      handleSaveTimeout(Number(e.target.value));
+                    }
+                  }}
+                  className={selectCls}
+                >
+                  <option value={5} className="bg-surface-subtle text-slate-100">5 Minutes</option>
+                  <option value={15} className="bg-surface-subtle text-slate-100">15 Minutes (Default)</option>
+                  <option value={30} className="bg-surface-subtle text-slate-100">30 Minutes</option>
+                  <option value={60} className="bg-surface-subtle text-slate-100">1 Hour</option>
+                  <option value={0} className="bg-surface-subtle text-slate-100">Disabled (Manual only)</option>
+                  <option value="custom" className="bg-surface-subtle text-slate-100">Custom…</option>
+                </select>
+                <ChevronDown className="absolute right-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                {customMode && (
+                  <div className="flex items-center gap-2 mt-2">
+                    <input
+                      type="number"
+                      aria-label="Custom idle timeout in minutes"
+                      min={MIN_IDLE_MINS}
+                      max={MAX_IDLE_MINS}
+                      value={customValue}
+                      onChange={(e) => setCustomValue(e.target.value)}
+                      onBlur={commitCustom}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') commitCustom();
+                      }}
+                      className={`${inputCls} w-20 px-2`}
+                    />
+                    <span className="text-[11px] text-slate-400">min (1–1440)</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
 
-            {/* Code input */}
-            <div>
-              <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                Enter 6-digit code from app to verify:
-              </label>
+          {/* Disable 2FA Section */}
+          <form onSubmit={handleDisableTotp} className="pt-3 border-t border-line space-y-2">
+            <label htmlFor={`${idPrefix}-disable-code`} className="block text-xs font-medium text-slate-300">
+              Disable Two-Factor Authentication
+            </label>
+            <div className="flex gap-2">
               <input
+                id={`${idPrefix}-disable-code`}
                 type="text"
-                maxLength={6}
-                value={verifyCode}
-                onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, ''))}
-                placeholder="123456"
-                autoFocus
-                className="w-full tracking-widest text-center text-sm font-mono rounded-md bg-[#11111a] border border-[#2a2b38] focus:border-indigo-500/80 px-3 py-2 text-white placeholder-slate-600 outline-none transition-colors"
+                value={disableCode}
+                onChange={(e) => setDisableCode(e.target.value)}
+                placeholder="Enter 6-digit code or backup code"
+                className={`${inputCls} flex-1 focus:border-rose-500`}
               />
+              <button type="submit" disabled={isLoading || !disableCode} className={btnDangerCls}>
+                {isLoading ? 'Checking...' : 'Disable 2FA'}
+              </button>
             </div>
-
             {error && (
-              <div className="flex items-center gap-1.5 text-xs text-rose-400 bg-rose-950/40 p-2 rounded border border-rose-800/40">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <div
+                role="alert"
+                className="flex items-center gap-1.5 text-xs text-rose-300 bg-rose-950/40 p-2 rounded-md border border-rose-800/40"
+              >
+                <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
                 <span>{error}</span>
               </div>
             )}
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-3 py-1.5 text-xs rounded bg-[#252636] text-slate-300 hover:bg-[#2e3046] transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isLoading || verifyCode.length !== 6}
-                className="px-4 py-1.5 text-xs font-medium rounded bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-50 transition-colors cursor-pointer"
-              >
-                {isLoading ? 'Verifying...' : 'Activate 2FA'}
-              </button>
-            </div>
           </form>
-        )}
-      </div>
-    </div>
+        </div>
+      ) : backupCodes ? (
+        <div className="mt-4 space-y-3">
+          <div className="flex items-center gap-2 text-xs text-emerald-400 font-semibold">
+            <Check className="h-4 w-4" />
+            <span>2FA Activated Successfully!</span>
+          </div>
+          <p className="text-xs text-slate-300">
+            Save these one-time recovery backup codes in a safe place. You can use them to unlock ShellFerry if you lose your phone:
+          </p>
+
+          <div className="grid grid-cols-2 gap-2 p-3 rounded bg-app border border-line font-mono text-xs text-slate-200">
+            {backupCodes.map((c, i) => (
+              <div key={i} className="text-center py-1 bg-surface-subtle rounded border border-line">
+                {c}
+              </div>
+            ))}
+          </div>
+
+          <div className="flex justify-between items-center pt-2">
+            <button type="button" onClick={handleCopyBackupCodes} className={btnSecondaryCls}>
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+              <span>{copied ? 'Copied!' : 'Copy All Codes'}</span>
+            </button>
+            <button type="button" onClick={onClose} className={btnPrimaryCls}>
+              Done
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={handleEnableTotp} className="mt-4 space-y-3">
+          <p className="text-xs text-slate-300">
+            Scan barcode or enter key in your authenticator app (Google Authenticator, Aegis, 1Password, etc.):
+          </p>
+
+          {qrDataUrl && (
+            <div className="flex flex-col items-center justify-center p-3 rounded bg-app border border-line">
+              <img
+                src={qrDataUrl}
+                alt="2FA QR Code"
+                className="h-36 w-36 rounded bg-white p-1.5 shadow-md"
+              />
+              <span className="text-xs text-slate-400 mt-1.5">
+                Scan with Authenticator app camera
+              </span>
+            </div>
+          )}
+
+          {setupInfo && (
+            <div className="p-3 rounded bg-app border border-line space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span>Secret Key:</span>
+                <button
+                  type="button"
+                  onClick={handleCopySecret}
+                  className={`flex items-center gap-1 text-indigo-400 hover:text-indigo-300 cursor-pointer rounded ${focusRingCls}`}
+                >
+                  {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                  <span>{copied ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+              <div className="font-mono text-xs text-slate-100 font-semibold tracking-wider select-all break-all">
+                {setupInfo.secret}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label htmlFor={`${idPrefix}-verify-code`} className="block text-xs font-medium text-slate-300 mb-1">
+              Enter 6-digit code from app to verify:
+            </label>
+            <input
+              id={`${idPrefix}-verify-code`}
+              type="text"
+              maxLength={6}
+              value={verifyCode}
+              onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, ''))}
+              placeholder="123456"
+              autoFocus
+              className={`${inputCls} tracking-widest text-center text-sm font-mono py-2`}
+            />
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="flex items-center gap-1.5 text-xs text-rose-300 bg-rose-950/40 p-2 rounded border border-rose-800/40"
+            >
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={onClose} className={btnSecondaryCls}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isLoading || verifyCode.length !== 6}
+              className={btnPrimaryCls}
+            >
+              {isLoading ? 'Verifying...' : 'Activate 2FA'}
+            </button>
+          </div>
+        </form>
+      )}
+    </Dialog>
   );
 };

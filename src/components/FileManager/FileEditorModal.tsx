@@ -1,7 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { X, Save, Loader2, AlertCircle } from 'lucide-react';
 import { CodeMirrorEditor } from './CodeMirrorEditor';
 import { tauriApi } from '../../services/tauri';
+import { Dialog } from '../Common/Dialog';
+import { ConfirmModal } from '../Common/ConfirmModal';
+import { btnPrimaryCls, iconBtnCls } from '../Common/ui';
 
 interface FileEditorModalProps {
   isOpen: boolean;
@@ -25,6 +28,8 @@ export const FileEditorModal: React.FC<FileEditorModalProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const titleId = useId();
 
   const isDirty = content !== originalContent;
   const fileName = filePath.split(/[/\\]/).pop() || 'Untitled';
@@ -35,6 +40,7 @@ export const FileEditorModal: React.FC<FileEditorModalProps> = ({
     let isMounted = true;
     setIsLoading(true);
     setError(null);
+    setShowDiscardConfirm(false);
 
     const loadContent = async () => {
       try {
@@ -91,30 +97,45 @@ export const FileEditorModal: React.FC<FileEditorModalProps> = ({
     }
   };
 
+  const requestClose = () => {
+    if (isSaving) return;
+    if (isDirty) {
+      setShowDiscardConfirm(true);
+    } else {
+      onClose();
+    }
+  };
 
   if (!isOpen) return null;
 
   const lines = content.split('\n');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150 p-4">
-      <div className="flex flex-col w-full max-w-4xl h-[85vh] rounded-lg bg-[#15151e] border border-[#2e2f42] shadow-2xl overflow-hidden text-slate-200">
+    <>
+      <Dialog
+        isOpen={isOpen}
+        onClose={requestClose}
+        dismissible={!isSaving}
+        ariaLabelledBy={titleId}
+        maxWidthClass="max-w-4xl"
+        className="flex flex-col h-[min(85vh,calc(100vh-2rem))] bg-surface-subtle"
+      >
         {/* Editor Top Bar */}
-        <div className="flex items-center justify-between h-10 px-4 bg-[#11111a] border-b border-[#2a2b38] select-none">
-          <div className="flex items-center gap-2 truncate">
-            <span className="font-mono text-xs font-semibold text-slate-200">
+        <div className="flex items-center justify-between h-10 px-4 bg-app border-b border-line select-none shrink-0 gap-2">
+          <div className="flex items-center gap-2 min-w-0 truncate">
+            <span id={titleId} className="font-mono text-xs font-semibold text-slate-100 shrink-0">
               {fileName}
-              {isDirty && <span className="text-amber-400 font-bold ml-1">*</span>}
+              {isDirty && <span className="text-amber-400 font-bold ml-1" title="Unsaved changes">*</span>}
             </span>
-            <span className="text-[10px] text-slate-500 truncate max-w-md">({filePath})</span>
+            <span className="text-xs text-slate-400 truncate">({filePath})</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleSave}
               disabled={!isDirty || isSaving || isLoading}
-              className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-30 disabled:cursor-not-allowed text-white transition-colors cursor-pointer"
+              className={`${btnPrimaryCls} py-1 px-3`}
               title="Save (Ctrl+S)"
             >
               {isSaving ? (
@@ -127,16 +148,9 @@ export const FileEditorModal: React.FC<FileEditorModalProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                if (isDirty) {
-                  if (confirm('You have unsaved changes. Discard and close?')) {
-                    onClose();
-                  }
-                } else {
-                  onClose();
-                }
-              }}
-              className="rounded p-1 text-slate-400 hover:text-white hover:bg-[#252636] transition-colors cursor-pointer"
+              onClick={requestClose}
+              aria-label="Close editor"
+              className={iconBtnCls}
             >
               <X className="h-4 w-4" />
             </button>
@@ -145,16 +159,19 @@ export const FileEditorModal: React.FC<FileEditorModalProps> = ({
 
         {/* Error notification banner */}
         {error && (
-          <div className="flex items-center gap-2 px-4 py-2 bg-rose-950/60 border-b border-rose-800 text-rose-300 text-xs font-mono">
+          <div
+            role="alert"
+            className="flex items-center gap-2 px-4 py-2 bg-rose-950/60 border-b border-rose-800 text-rose-300 text-xs font-mono shrink-0"
+          >
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span className="truncate">{error}</span>
           </div>
         )}
 
         {/* Editor Main Canvas */}
-        <div className="flex flex-1 overflow-hidden relative font-mono text-xs leading-5">
+        <div className="flex flex-1 min-h-0 overflow-hidden relative font-mono text-xs leading-5">
           {isLoading ? (
-            <div className="flex flex-1 items-center justify-center gap-2 text-slate-400">
+            <div className="flex flex-1 items-center justify-center gap-2 text-slate-300">
               <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
               <span>Loading file contents...</span>
             </div>
@@ -167,14 +184,28 @@ export const FileEditorModal: React.FC<FileEditorModalProps> = ({
             />
           )}
         </div>
+
         {/* Editor Status Bar */}
-        <div className="flex items-center justify-between h-6 px-3 bg-[#11111a] border-t border-[#222332] text-[10px] text-slate-500 font-mono select-none">
+        <div className="flex items-center justify-between h-6 px-3 bg-app border-t border-line text-[11px] text-slate-400 font-mono select-none shrink-0">
           <div>
             {lines.length} lines | {content.length} characters
           </div>
           <div>UTF-8 | LF</div>
         </div>
-      </div>
-    </div>
+      </Dialog>
+
+      <ConfirmModal
+        isOpen={showDiscardConfirm}
+        title="Unsaved Changes"
+        message="You have unsaved changes. Discard and close this file?"
+        confirmLabel="Discard & Close"
+        isDanger
+        onConfirm={() => {
+          setShowDiscardConfirm(false);
+          onClose();
+        }}
+        onClose={() => setShowDiscardConfirm(false)}
+      />
+    </>
   );
 };

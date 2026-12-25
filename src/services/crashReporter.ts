@@ -1,4 +1,7 @@
 import { useSettingsStore } from '../stores/settingsStore';
+import { useSessionStore } from '../stores/sessionStore';
+import { useSavedConnectionStore } from '../stores/savedConnectionStore';
+import { PRIVACY_STORAGE_KEY } from '../components/Modal/PrivacyConsentModal';
 import { APP_VERSION } from '../version';
 
 export const CRASHPULSE_ENDPOINT = 'https://crashpulse.darktama.dev/api/v1/report';
@@ -33,6 +36,34 @@ const recentReports = new Map<string, number>();
 
 export function clearReportCache(): void {
   recentReports.clear();
+}
+
+/**
+ * Strip SSH hostnames from automatic crash reports: hosts of saved/active connections (matched
+ * exactly), user@host and host:port. Not part of sanitizeCrashData, which also cleans the contact
+ * email a user deliberately enters in the bug report form.
+ */
+export function redactHosts(input: string): string {
+  const hosts = new Set(
+    [...useSavedConnectionStore.getState().connections, ...useSessionStore.getState().activeSessions]
+      .map((c) => c.host?.trim())
+      .filter(Boolean)
+  );
+  let out = input;
+  for (const host of hosts) {
+    const escaped = host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`(?<![\\w.-])${escaped}(?![\\w-]|\\.\\w)`, 'gi'), '[HOST]');
+  }
+  return (
+    out
+      // user@host (not `fn@http://...` stack frames or `pkg@1.2.3`)
+      .replace(/[\w.+-]+@(?:\[IP\]|[a-z][a-z0-9.-]*(?![a-z0-9.-]|:\/\/))/gi, '[USER]@[HOST]')
+      // host:port (not `file.ts:12` or `file:12:34` source locations)
+      .replace(
+        /(?<![\w./\\-])(?=[\d.-]*[a-z])[a-z0-9][a-z0-9.-]*(?<!\.(?:[cm]?[jt]sx?|rs|css|html|json|vue)):(\d{1,5})(?!\d|:\d)/gi,
+        '[HOST]:$1'
+      )
+  );
 }
 
 /**
@@ -86,21 +117,21 @@ export function sanitizeCrashData(input: string): string {
 /**
  * Recursively sanitize objects/records.
  */
-export function sanitizeObject(obj: unknown): unknown {
+export function sanitizeObject(obj: unknown, clean = sanitizeCrashData): unknown {
   if (obj === null || obj === undefined) return obj;
-  if (typeof obj === 'string') return sanitizeCrashData(obj);
+  if (typeof obj === 'string') return clean(obj);
   if (typeof obj !== 'object') return obj;
 
   if (Array.isArray(obj)) {
-    return obj.map((item) => sanitizeObject(item));
+    return obj.map((item) => sanitizeObject(item, clean));
   }
 
   const result: Record<string, unknown> = {};
   for (const [key, val] of Object.entries(obj)) {
     if (typeof val === 'string') {
-      result[key] = sanitizeCrashData(val);
+      result[key] = clean(val);
     } else if (typeof val === 'object' && val !== null) {
-      result[key] = sanitizeObject(val);
+      result[key] = sanitizeObject(val, clean);
     } else {
       result[key] = val;
     }
@@ -110,8 +141,13 @@ export function sanitizeObject(obj: unknown): unknown {
 
 /**
  * Check whether crash reporting is enabled by user preference.
+ * Nothing is sent until the user has answered the first-launch privacy dialog.
  */
 export function isCrashReportingEnabled(): boolean {
+  if (typeof localStorage === 'undefined' || !localStorage.getItem(PRIVACY_STORAGE_KEY)) {
+    return false;
+  }
+
   try {
     const storeState = useSettingsStore.getState();
     if (storeState?.settings && typeof storeState.settings.sendCrashReports === 'boolean') {
@@ -173,10 +209,11 @@ export function reportCrash(options: CrashReportOptions): boolean {
     return false;
   }
 
-  const sanitizedMessage = sanitizeCrashData(rawMessage);
-  const sanitizedStack = rawStack ? sanitizeCrashData(rawStack) : undefined;
-  const sanitizedComponentStack = options.componentStack ? sanitizeCrashData(options.componentStack) : undefined;
-  const sanitizedExtra = options.extra ? (sanitizeObject(options.extra) as Record<string, unknown>) : undefined;
+  const clean = (text: string) => redactHosts(sanitizeCrashData(text));
+  const sanitizedMessage = clean(rawMessage);
+  const sanitizedStack = rawStack ? clean(rawStack) : undefined;
+  const sanitizedComponentStack = options.componentStack ? clean(options.componentStack) : undefined;
+  const sanitizedExtra = options.extra ? (sanitizeObject(options.extra, clean) as Record<string, unknown>) : undefined;
 
   const payload: CrashReportPayload = {
     message: sanitizedMessage,

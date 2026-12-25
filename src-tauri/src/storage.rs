@@ -1,6 +1,4 @@
 use serde::{Deserialize, Serialize};
-use std::fs;
-use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -53,75 +51,4 @@ pub struct SavedConnection {
     pub created_at: u64,
     #[serde(default)]
     pub updated_at: u64,
-}
-
-fn connections_path() -> Result<PathBuf, String> {
-    Ok(crate::paths::config_dir()?.join("connections.json"))
-}
-
-fn read_all() -> Result<Vec<SavedConnection>, String> {
-    let path = connections_path()?;
-    if !path.exists() {
-        return Ok(vec![]);
-    }
-    let data = fs::read_to_string(&path).map_err(|e| format!("Read failed: {e}"))?;
-    serde_json::from_str(&data).map_err(|e| format!("Parse failed: {e}"))
-}
-
-fn write_all(connections: &[SavedConnection]) -> Result<(), String> {
-    let path = connections_path()?;
-    let data = serde_json::to_string_pretty(connections)
-        .map_err(|e| format!("Serialize failed: {e}"))?;
-    fs::write(&path, data).map_err(|e| format!("Write failed: {e}"))?;
-
-    // ponytail: unix-only 600 permission; upgrade to OS keychain for secrets
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
-    }
-
-    Ok(())
-}
-
-fn now_millis() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
-}
-
-pub fn list() -> Result<Vec<SavedConnection>, String> {
-    read_all()
-}
-
-pub fn save(mut conn: SavedConnection) -> Result<SavedConnection, String> {
-    if conn.id.trim().is_empty() {
-        conn.id = generate_uuid();
-    }
-    let mut all = read_all()?;
-    let now = now_millis();
-
-    if let Some(existing) = all.iter_mut().find(|c| c.id == conn.id) {
-        conn.updated_at = now;
-        conn.created_at = existing.created_at;
-        *existing = conn.clone();
-    } else {
-        conn.created_at = now;
-        conn.updated_at = now;
-        all.push(conn.clone());
-    }
-
-    write_all(&all)?;
-    Ok(conn)
-}
-
-pub fn delete(id: &str) -> Result<(), String> {
-    let mut all = read_all()?;
-    let before = all.len();
-    all.retain(|c| c.id != id);
-    if all.len() == before {
-        return Err(format!("Connection {id} not found"));
-    }
-    write_all(&all)
 }

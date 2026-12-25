@@ -68,7 +68,7 @@ export const TerminalContextMenu: React.FC<TerminalContextMenuProps> = ({
     <div
       ref={menuRef}
       style={{ left: `${coords.x}px`, top: `${coords.y}px` }}
-      className="fixed z-50 min-w-[170px] rounded-md bg-[#181824] border border-[#2a2b38] p-1 shadow-2xl text-xs text-slate-300 select-none animate-in fade-in zoom-in-95 duration-100"
+      className="fixed z-50 min-w-[170px] rounded-md bg-surface-subtle border border-line p-1 shadow-2xl text-xs text-slate-200 select-none"
     >
       <button
         type="button"
@@ -77,11 +77,11 @@ export const TerminalContextMenu: React.FC<TerminalContextMenuProps> = ({
           onCopy();
           onClose();
         }}
-        className="flex w-full items-center gap-2 px-2.5 py-1.5 rounded text-left hover:bg-[#252538] hover:text-white cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        className="flex w-full items-center gap-2 px-2.5 py-1.5 rounded text-left hover:bg-surface-hover hover:text-white cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
       >
         <Copy className="h-3.5 w-3.5 text-slate-400" />
         <span className="flex-1">Copy</span>
-        <span className="text-[10px] font-mono text-slate-500">Ctrl+Shift+C</span>
+        <span className="text-[11px] font-mono text-slate-400">Ctrl+Shift+C</span>
       </button>
 
       <button
@@ -90,11 +90,11 @@ export const TerminalContextMenu: React.FC<TerminalContextMenuProps> = ({
           onPaste();
           onClose();
         }}
-        className="flex w-full items-center gap-2 px-2.5 py-1.5 rounded text-left hover:bg-[#252538] hover:text-white cursor-pointer transition-colors"
+        className="flex w-full items-center gap-2 px-2.5 py-1.5 rounded text-left hover:bg-surface-hover hover:text-white cursor-pointer transition-colors"
       >
         <Clipboard className="h-3.5 w-3.5 text-slate-400" />
         <span className="flex-1">Paste</span>
-        <span className="text-[10px] font-mono text-slate-500">Ctrl+V</span>
+        <span className="text-[11px] font-mono text-slate-400">Ctrl+V</span>
       </button>
 
       <button
@@ -103,11 +103,11 @@ export const TerminalContextMenu: React.FC<TerminalContextMenuProps> = ({
           onSelectAll();
           onClose();
         }}
-        className="flex w-full items-center gap-2 px-2.5 py-1.5 rounded text-left hover:bg-[#252538] hover:text-white cursor-pointer transition-colors"
+        className="flex w-full items-center gap-2 px-2.5 py-1.5 rounded text-left hover:bg-surface-hover hover:text-white cursor-pointer transition-colors"
       >
         <CheckSquare className="h-3.5 w-3.5 text-slate-400" />
         <span className="flex-1">Select All</span>
-        <span className="text-[10px] font-mono text-slate-500">Ctrl+Shift+A</span>
+        <span className="text-[11px] font-mono text-slate-400">Ctrl+Shift+A</span>
       </button>
 
       <button
@@ -116,14 +116,14 @@ export const TerminalContextMenu: React.FC<TerminalContextMenuProps> = ({
           onFind();
           onClose();
         }}
-        className="flex w-full items-center gap-2 px-2.5 py-1.5 rounded text-left hover:bg-[#252538] hover:text-white cursor-pointer transition-colors"
+        className="flex w-full items-center gap-2 px-2.5 py-1.5 rounded text-left hover:bg-surface-hover hover:text-white cursor-pointer transition-colors"
       >
         <Search className="h-3.5 w-3.5 text-slate-400" />
         <span className="flex-1">Find...</span>
-        <span className="text-[10px] font-mono text-slate-500">{isMac ? '⌘F' : 'Ctrl+F'}</span>
+        <span className="text-[11px] font-mono text-slate-400">{isMac ? '⌘F' : 'Ctrl+F'}</span>
       </button>
 
-      <div className="my-1 border-t border-[#2a2b38]" />
+      <div className="my-1 border-t border-line" />
 
       <button
         type="button"
@@ -131,7 +131,7 @@ export const TerminalContextMenu: React.FC<TerminalContextMenuProps> = ({
           onClear();
           onClose();
         }}
-        className="flex w-full items-center gap-2 px-2.5 py-1.5 rounded text-left hover:bg-[#252538] hover:text-white cursor-pointer transition-colors"
+        className="flex w-full items-center gap-2 px-2.5 py-1.5 rounded text-left hover:bg-surface-hover hover:text-white cursor-pointer transition-colors"
       >
         <Trash2 className="h-3.5 w-3.5 text-slate-400" />
         <span>Clear Buffer</span>

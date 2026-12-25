@@ -1,6 +1,15 @@
 @import "tailwindcss";
 @import "@xterm/xterm/css/xterm.css";
 
+/* Semantic colors: bg-app, bg-surface, bg-surface-subtle, bg-surface-hover, border-line. Values follow data-theme. */
+@theme inline {
+  --color-app: var(--theme-bg);
+  --color-surface: var(--theme-surface);
+  --color-surface-subtle: var(--theme-surface-subtle);
+  --color-surface-hover: var(--theme-hover);
+  --color-line: var(--theme-border);
+}
+
 :root {
   --app-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   font-family: var(--app-font-family);
@@ -50,72 +59,36 @@ body {
   padding: 0;
   overflow: hidden;
   font-family: var(--app-font-family);
-  background-color: #11111a;
+  background-color: var(--theme-bg);
   color: #e2e8f0;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Dynamic Theme Overrides for App Chrome */
-[data-theme]:not([data-theme="midnight"]) body {
-  background-color: var(--theme-bg);
+.shellfery-dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(2px);
 }
 
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#11111a\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#101018\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#0d0e15\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#0b0b12\] {
-  background-color: var(--theme-bg) !important;
+.shellfery-dialog-lock::backdrop {
+  background-color: color-mix(in srgb, var(--theme-bg) 95%, transparent);
+  backdrop-filter: blur(8px);
 }
 
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#1e1e2d\] {
-  background-color: var(--theme-surface) !important;
+:focus-visible {
+  outline: 2px solid #818cf8;
+  outline-offset: 2px;
 }
 
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#181824\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#171724\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#161722\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#15151e\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#151522\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#141420\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#14151f\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#1a1a26\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#1a1b26\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#181826\] {
-  background-color: var(--theme-surface-subtle) !important;
-}
-
-[data-theme]:not([data-theme="midnight"]) .hover\:bg-\[\#252538\]:hover,
-[data-theme]:not([data-theme="midnight"]) .hover\:bg-\[\#252636\]:hover,
-[data-theme]:not([data-theme="midnight"]) .hover\:bg-\[\#25263a\]:hover,
-[data-theme]:not([data-theme="midnight"]) .hover\:bg-\[\#202030\]:hover,
-[data-theme]:not([data-theme="midnight"]) .hover\:bg-\[\#2e3046\]:hover,
-[data-theme]:not([data-theme="midnight"]) .hover\:bg-\[\#343547\]:hover,
-[data-theme]:not([data-theme="midnight"]) .hover\:bg-\[\#1e1e2d\]:hover,
-[data-theme]:not([data-theme="midnight"]) .hover\:bg-\[\#222334\]:hover,
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#252538\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#252636\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#232336\],
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#2a2b42\] {
-  background-color: var(--theme-hover) !important;
-}
-
-[data-theme]:not([data-theme="midnight"]) .border-\[\#2a2b38\],
-[data-theme]:not([data-theme="midnight"]) .border-\[\#2e2f42\],
-[data-theme]:not([data-theme="midnight"]) .border-\[\#262738\],
-[data-theme]:not([data-theme="midnight"]) .border-\[\#222332\],
-[data-theme]:not([data-theme="midnight"]) .border-\[\#252636\] {
-  border-color: var(--theme-border) !important;
-}
-
-[data-theme]:not([data-theme="midnight"]) :where(.divide-\[\#2a2b38\] > *),
-[data-theme]:not([data-theme="midnight"]) :where(.divide-\[\#2e2f42\] > *),
-[data-theme]:not([data-theme="midnight"]) :where(.divide-\[\#262738\] > *) {
-  border-color: var(--theme-border) !important;
-}
-
-[data-theme]:not([data-theme="midnight"]) .bg-\[\#2a2b38\] {
-  background-color: var(--theme-border) !important;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 code, kbd, samp, pre, .font-mono {

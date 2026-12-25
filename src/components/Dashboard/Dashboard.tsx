@@ -28,6 +28,7 @@ import {
 import { useSessionStore } from '../../stores/sessionStore';
 import { VaultModal } from '../Modal/VaultModal';
 import { ImportExportModal } from '../Modal/ImportExportModal';
+import { ConfirmModal } from '../Common/ConfirmModal';
 import { useTotpStore } from '../../stores/totpStore';
 import { useBiometricStore } from '../../stores/biometricStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -72,10 +73,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   } = useBiometricStore();
   const isConnecting = useSessionStore((state) => state.isConnecting);
 
+  const [passkeyNotice, setPasskeyNotice] = useState<string | null>(null);
+
   const handleTogglePasskey = async () => {
     const bioName = getBiometricName();
     if (!isBiometricAvailable && !isBiometricEnabled) {
-      alert(`Biometric authentication not configured. Set up ${bioName} in System Settings.`);
+      setPasskeyNotice(`Biometric authentication not configured. Set up ${bioName} in System Settings.`);
       return;
     }
     try {
@@ -172,12 +175,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   };
 
   return (
-    <div className="flex h-full w-full bg-[#11111a] text-slate-200 overflow-y-auto select-none">
+    <div className="flex h-full w-full bg-app text-slate-200 overflow-y-auto select-none">
       <div className="w-full max-w-6xl xl:max-w-7xl mx-auto px-6 sm:px-8 py-8">
         {/* Top Header / Welcome */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 mb-8 border-b border-[#2a2b38]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 mb-8 border-b border-line">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#1e1e2d] border border-[#2a2b38] p-1.5 shrink-0">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface border border-line p-1.5 shrink-0">
               <img src="/app-icon.png" alt="ShellFerry" className="h-full w-full object-contain" />
             </div>
             <div>
@@ -190,11 +193,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
           <div className="flex items-center gap-2.5 flex-wrap">
             {/* Security Controls Segmented Group */}
-            <div className="inline-flex items-center rounded-md bg-[#1e1e2d] border border-[#2a2b38] text-xs overflow-hidden select-none">
+            <div className="inline-flex items-center rounded-md bg-surface border border-line text-xs overflow-hidden select-none">
               <button
                 type="button"
                 onClick={handleTogglePasskey}
-                className="group flex items-center gap-1.5 px-3 py-1.5 border-r border-[#2a2b38] text-slate-300 hover:text-white hover:bg-[#252538] transition-colors cursor-pointer whitespace-nowrap"
+                className="group flex items-center gap-1.5 px-3 py-1.5 border-r border-line text-slate-300 hover:text-white hover:bg-surface-hover transition-colors cursor-pointer whitespace-nowrap"
                 title={
                   isBiometricEnabled
                     ? `${getBiometricName()} / Passkey is active (Click to disable)`
@@ -210,14 +213,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 {isBiometricEnabled ? (
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0" title="Active" />
                 ) : (
-                  <span className="text-[10px] text-slate-500 font-mono">Off</span>
+                  <span className="text-[11px] text-slate-400 font-mono">Off</span>
                 )}
               </button>
 
               <button
                 type="button"
                 onClick={openTotpModal}
-                className="group flex items-center gap-1.5 px-3 py-1.5 border-r border-[#2a2b38] text-slate-300 hover:text-white hover:bg-[#252538] transition-colors cursor-pointer whitespace-nowrap"
+                className="group flex items-center gap-1.5 px-3 py-1.5 border-r border-line text-slate-300 hover:text-white hover:bg-surface-hover transition-colors cursor-pointer whitespace-nowrap"
                 title={totpConfig.enabled ? '2FA App Lock is active (Click to manage)' : 'Enable 2FA App Lock'}
               >
                 <Smartphone className={`h-3.5 w-3.5 shrink-0 transition-colors ${
@@ -227,15 +230,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 {totpConfig.enabled ? (
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0" title="Active" />
                 ) : (
-                  <span className="text-[10px] text-slate-500 font-mono">Off</span>
+                  <span className="text-[11px] text-slate-400 font-mono">Off</span>
                 )}
               </button>
 
               <button
                 type="button"
                 onClick={() => setIsVaultModalOpen(true)}
-                className={`group flex items-center gap-1.5 px-3 py-1.5 text-slate-300 hover:text-white hover:bg-[#252538] transition-colors cursor-pointer whitespace-nowrap ${
-                  vaultStatus.isEncrypted && vaultStatus.isUnlocked ? 'border-r border-[#2a2b38]' : ''
+                className={`group flex items-center gap-1.5 px-3 py-1.5 text-slate-300 hover:text-white hover:bg-surface-hover transition-colors cursor-pointer whitespace-nowrap ${
+                  vaultStatus.isEncrypted && vaultStatus.isUnlocked ? 'border-r border-line' : ''
                 }`}
                 title={
                   vaultStatus.isEncrypted
@@ -263,7 +266,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     title={vaultStatus.isUnlocked ? 'Unlocked' : 'Locked'}
                   />
                 ) : (
-                  <span className="text-[10px] text-slate-500 font-mono">Off</span>
+                  <span className="text-[11px] text-slate-400 font-mono">Off</span>
                 )}
               </button>
 
@@ -271,7 +274,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <button
                   type="button"
                   onClick={lockVault}
-                  className="group flex items-center gap-1 px-2.5 py-1.5 text-slate-400 hover:text-amber-300 hover:bg-[#252538] transition-colors cursor-pointer whitespace-nowrap"
+                  className="group flex items-center gap-1 px-2.5 py-1.5 text-slate-400 hover:text-amber-300 hover:bg-surface-hover transition-colors cursor-pointer whitespace-nowrap"
                   title="Lock Vault now"
                 >
                   <Lock className="h-3 w-3 shrink-0 text-slate-400 group-hover:text-amber-400 transition-colors" />
@@ -280,13 +283,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
               )}
             </div>
 
-            <div className="h-5 w-px bg-[#2a2b38] mx-0.5 hidden lg:block" />
+            <div className="h-5 w-px bg-line mx-0.5 hidden lg:block" />
 
             {/* Settings */}
             <button
               type="button"
               onClick={() => useSettingsStore.getState().openSettings()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#1e1e2d] border border-[#2a2b38] hover:border-slate-600 text-slate-300 hover:text-white text-xs font-medium cursor-pointer transition-colors whitespace-nowrap"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-surface border border-line hover:border-slate-600 text-slate-300 hover:text-white text-xs font-medium cursor-pointer transition-colors whitespace-nowrap"
               title="Preferences & Typography Settings (Cmd+,)"
             >
               <Settings className="h-3.5 w-3.5 text-slate-400" />
@@ -303,7 +306,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 }
                 setIsImportExportOpen(true);
               }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#1e1e2d] border border-[#2a2b38] hover:border-slate-600 text-slate-300 hover:text-white text-xs font-medium cursor-pointer transition-colors whitespace-nowrap"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-surface border border-line hover:border-slate-600 text-slate-300 hover:text-white text-xs font-medium cursor-pointer transition-colors whitespace-nowrap"
               title={
                 vaultStatus.isEncrypted && !vaultStatus.isUnlocked
                   ? 'Unlock Vault to Import / Export'
@@ -360,6 +363,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 }}
                 className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-white/5 cursor-pointer transition-colors"
                 title="Dismiss reminder"
+                aria-label="Dismiss reminder"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -402,6 +406,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 }}
                 className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-white/5 cursor-pointer transition-colors"
                 title="Dismiss reminder"
+                aria-label="Dismiss reminder"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -415,10 +420,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
             <input
               type="text"
+              aria-label="Search connection profiles"
               placeholder="Search by profile name, host, or username..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full bg-[#1e1e2d] border border-[#2a2b38] focus:border-indigo-500/80 text-xs text-slate-100 placeholder-slate-500 pl-9 pr-3 py-1.5 rounded-md outline-none transition-colors"
+              className="w-full bg-surface border border-line focus:border-indigo-500/80 text-xs text-slate-100 placeholder-slate-500 pl-9 pr-3 py-1.5 rounded-md outline-none transition-colors"
             />
           </div>
 
@@ -435,7 +441,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                 selectedFolder === 'All'
                   ? 'bg-indigo-600 text-white'
-                  : 'bg-[#1e1e2d] text-slate-400 hover:text-white border border-[#2a2b38]'
+                  : 'bg-surface text-slate-400 hover:text-white border border-line'
               }`}
             >
               All ({connections.length})
@@ -449,7 +455,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                     selectedFolder === folder
                       ? 'bg-indigo-600 text-white'
-                      : 'bg-[#1e1e2d] text-slate-400 hover:text-white border border-[#2a2b38]'
+                      : 'bg-surface text-slate-400 hover:text-white border border-line'
                   }`}
                 >
                   <Folder className="h-3 w-3 text-indigo-400" />
@@ -464,7 +470,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                   selectedFolder === 'Uncategorized'
                     ? 'bg-indigo-600 text-white'
-                    : 'bg-[#1e1e2d] text-slate-400 hover:text-white border border-[#2a2b38]'
+                    : 'bg-surface text-slate-400 hover:text-white border border-line'
                 }`}
               >
                 Uncategorized ({connections.filter((c) => !c.folder || !c.folder.trim()).length})
@@ -475,7 +481,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* Connections List or Locked Screen */}
         {vaultStatus.isEncrypted && !vaultStatus.isUnlocked ? (
-          <div className="py-14 px-4 text-center border border-[#2a2b38] rounded-lg bg-[#1e1e2d] p-8 space-y-4">
+          <div className="py-14 px-4 text-center border border-line rounded-lg bg-surface p-8 space-y-4">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20">
               <Lock className="h-6 w-6" />
             </div>
@@ -495,14 +501,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </button>
           </div>
         ) : isLoading ? (
-          <div className="py-12 text-center text-xs text-slate-500 font-mono">
+          <div className="py-12 text-center text-xs text-slate-400 font-mono">
             Loading connection profiles...
           </div>
         ) : filtered.length === 0 ? (
-          <div className="py-14 px-4 text-center border border-dashed border-[#2a2b38] rounded-lg bg-[#1e1e2d]/40">
+          <div className="py-14 px-4 text-center border border-dashed border-line rounded-lg bg-surface/40">
             <Server className="h-8 w-8 text-slate-600 mx-auto mb-2" />
             <p className="text-xs text-slate-300 font-medium">No connection profiles</p>
-            <p className="text-[11px] text-slate-500 mt-1">
+            <p className="text-[11px] text-slate-400 mt-1">
               {search ? 'No matches for your search.' : 'Add your first SSH target to get started.'}
             </p>
           </div>
@@ -525,23 +531,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       )}
                       <Folder className="h-3.5 w-3.5 text-indigo-400" />
                       <span>{folder}</span>
-                      <span className="text-[10px] text-slate-500 font-mono px-1.5 py-0.2 rounded bg-[#1e1e2d] border border-[#2a2b38]">
+                      <span className="text-[11px] text-slate-400 font-mono px-1.5 py-0.2 rounded bg-surface border border-line">
                         {items.length}
                       </span>
                     </button>
                   )}
 
                   {!isCollapsed && (
-                    <div className="border border-[#2a2b38] rounded-lg bg-[#1e1e2d] divide-y divide-[#2a2b38] overflow-hidden">
+                    <div className="border border-line rounded-lg bg-surface divide-y divide-line overflow-hidden">
                       {items.map((conn) => (
                         <div
                           key={conn.id}
-                          className="group flex items-center justify-between px-4 py-3 hover:bg-[#252538] transition-colors cursor-pointer"
+                          className="group flex items-center justify-between px-4 py-3 hover:bg-surface-hover transition-colors cursor-pointer"
                           onClick={() => !isConnecting && onConnect(conn)}
                         >
                           {/* Left info */}
                           <div className="flex items-center gap-3.5 min-w-0 pr-4">
-                            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#11111a] border border-[#2a2b38] text-slate-400 group-hover:text-indigo-400 transition-colors shrink-0">
+                            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-app border border-line text-slate-400 group-hover:text-indigo-400 transition-colors shrink-0">
                               <Server className="h-4 w-4" />
                             </div>
 
@@ -550,7 +556,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                                 <span className="font-medium text-xs text-white truncate">
                                   {conn.name}
                                 </span>
-                                <span className="flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded bg-[#11111a] text-slate-400 border border-[#2a2b38]">
+                                <span className="flex items-center gap-1 text-[11px] font-mono px-1.5 py-0.2 rounded bg-app text-slate-400 border border-line">
                                   {conn.authType === 'key' ? (
                                     <>
                                       <Key className="h-2.5 w-2.5" />
@@ -564,14 +570,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                                   )}
                                 </span>
                                 {conn.folder && selectedFolder === 'All' && (
-                                  <span className="flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded bg-[#11111a] text-slate-400 border border-[#2a2b38]">
+                                  <span className="flex items-center gap-1 text-[11px] px-1.5 py-0.2 rounded bg-app text-slate-400 border border-line">
                                     <Folder className="h-2.5 w-2.5 text-indigo-400" />
                                     <span>{conn.folder}</span>
                                   </span>
                                 )}
                                 {conn.bookmarks && conn.bookmarks.length > 0 && (
                                   <span
-                                    className="flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded bg-amber-950/30 text-amber-300 border border-amber-800/40"
+                                    className="flex items-center gap-1 text-[11px] px-1.5 py-0.2 rounded bg-amber-950/30 text-amber-300 border border-amber-800/40"
                                     title={`${conn.bookmarks.length} SFTP Bookmarks`}
                                   >
                                     <Bookmark className="h-2.5 w-2.5 text-amber-400" />
@@ -588,7 +594,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
                           {/* Right actions */}
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[10px] text-slate-500 font-mono hidden sm:inline mr-2">
+                            <span className="text-[11px] text-slate-400 font-mono hidden sm:inline mr-2">
                               {formatDate(conn.updatedAt)}
                             </span>
 
@@ -612,8 +618,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                                 e.stopPropagation();
                                 onEdit(conn);
                               }}
-                              className="p-1.5 text-slate-400 hover:text-white hover:bg-[#11111a] rounded-md cursor-pointer transition-colors"
+                              className="p-1.5 text-slate-400 hover:text-white hover:bg-app rounded-md cursor-pointer transition-colors"
                               title="Edit profile"
+                              aria-label={`Edit profile ${conn.name}`}
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </button>
@@ -624,8 +631,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                                 e.stopPropagation();
                                 duplicate(conn.id);
                               }}
-                              className="p-1.5 text-slate-400 hover:text-white hover:bg-[#11111a] rounded-md cursor-pointer transition-colors"
+                              className="p-1.5 text-slate-400 hover:text-white hover:bg-app rounded-md cursor-pointer transition-colors"
                               title="Duplicate profile"
+                              aria-label={`Duplicate profile ${conn.name}`}
                             >
                               <Copy className="h-3.5 w-3.5" />
                             </button>
@@ -650,8 +658,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                                   e.stopPropagation();
                                   setDeleteConfirm(conn.id);
                                 }}
-                                className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-[#11111a] rounded-md cursor-pointer transition-colors"
+                                className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-app rounded-md cursor-pointer transition-colors"
                                 title="Delete profile"
+                                aria-label={`Delete profile ${conn.name}`}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -690,6 +699,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
         onSaveConnection={async (conn) => {
           return await save(conn);
         }}
+      />
+
+      <ConfirmModal
+        isOpen={passkeyNotice !== null}
+        title="Biometric Authentication"
+        message={passkeyNotice || ''}
+        confirmLabel="OK"
+        isAlert
+        onConfirm={() => setPasskeyNotice(null)}
+        onClose={() => setPasskeyNotice(null)}
       />
     </div>
   );

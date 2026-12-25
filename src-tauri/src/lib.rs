@@ -17,6 +17,28 @@ use tauri::{AppHandle, Manager, State};
 use totp::{TotpConfig, TotpSetupInfo};
 use vault::{VaultState, VaultStatus};
 
+/// Plain `fn` commands run on the main thread; anything that can block goes through here.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| format!("Task failed: {}", e))?
+}
+
+/// Vault, profile and TOTP files are read-modify-write: one command at a time, so concurrent saves
+/// cannot lose data and a backup code cannot be used twice.
+async fn data_task<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    static DATA_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    blocking(move || {
+        let _guard = DATA_LOCK.lock();
+        work()
+    })
+    .await
+}
+
 #[tauri::command]
 fn ping() -> &'static str {
     "pong"
@@ -66,80 +88,119 @@ fn open_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn list_connections(vault_state: State<VaultState>) -> Result<Vec<SavedConnection>, String> {
-    vault::list_vault_connections(&vault_state)
+async fn list_connections(vault_state: State<'_, VaultState>) -> Result<Vec<SavedConnection>, String> {
+    let vault_state = vault_state.inner().clone();
+    data_task(move || {
+        vault::list_vault_connections(&vault_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn save_connection(
-    vault_state: State<VaultState>,
+async fn save_connection(
+    vault_state: State<'_, VaultState>,
     connection: SavedConnection,
 ) -> Result<SavedConnection, String> {
-    vault::save_vault_connection(&vault_state, connection)
+    let vault_state = vault_state.inner().clone();
+    data_task(move || {
+        vault::save_vault_connection(&vault_state, connection)
+    })
+    .await
 }
 
 #[tauri::command]
-fn delete_connection(vault_state: State<VaultState>, id: String) -> Result<(), String> {
-    vault::delete_vault_connection(&vault_state, &id)
+async fn delete_connection(vault_state: State<'_, VaultState>, id: String) -> Result<(), String> {
+    let vault_state = vault_state.inner().clone();
+    data_task(move || {
+        vault::delete_vault_connection(&vault_state, &id)
+    })
+    .await
 }
 
 #[tauri::command]
-fn vault_get_status(vault_state: State<VaultState>) -> Result<VaultStatus, String> {
-    vault::get_status(&vault_state)
+async fn vault_get_status(vault_state: State<'_, VaultState>) -> Result<VaultStatus, String> {
+    let vault_state = vault_state.inner().clone();
+    data_task(move || {
+        vault::get_status(&vault_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn vault_unlock(
-    vault_state: State<VaultState>,
+async fn vault_unlock(
+    vault_state: State<'_, VaultState>,
     master_password: String,
 ) -> Result<Vec<SavedConnection>, String> {
-    vault::unlock_vault(&vault_state, &master_password)
+    let vault_state = vault_state.inner().clone();
+    data_task(move || {
+        vault::unlock_vault(&vault_state, &master_password)
+    })
+    .await
 }
 
 #[tauri::command]
-fn vault_lock(vault_state: State<VaultState>) -> Result<(), String> {
-    vault::lock_vault(&vault_state)
+async fn vault_lock(vault_state: State<'_, VaultState>) -> Result<(), String> {
+    let vault_state = vault_state.inner().clone();
+    data_task(move || {
+        vault::lock_vault(&vault_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn vault_set_password(
-    vault_state: State<VaultState>,
+async fn vault_set_password(
+    vault_state: State<'_, VaultState>,
     old_password: Option<String>,
     new_password: String,
 ) -> Result<String, String> {
-    vault::set_master_password(
-        &vault_state,
-        old_password.as_deref(),
-        &new_password,
-    )
+    let vault_state = vault_state.inner().clone();
+    data_task(move || {
+        vault::set_master_password(
+            &vault_state,
+            old_password.as_deref(),
+            &new_password,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-fn vault_recover(
-    vault_state: State<VaultState>,
+async fn vault_recover(
+    vault_state: State<'_, VaultState>,
     recovery_key: String,
     totp_code: Option<String>,
     new_password: String,
 ) -> Result<String, String> {
-    vault::recover_vault(
-        &vault_state,
-        &recovery_key,
-        totp_code.as_deref(),
-        &new_password,
-    )
+    let vault_state = vault_state.inner().clone();
+    data_task(move || {
+        vault::recover_vault(
+            &vault_state,
+            &recovery_key,
+            totp_code.as_deref(),
+            &new_password,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-fn vault_remove_password(
-    vault_state: State<VaultState>,
+async fn vault_remove_password(
+    vault_state: State<'_, VaultState>,
     current_password: String,
 ) -> Result<(), String> {
-    vault::remove_master_password(&vault_state, &current_password)
+    let vault_state = vault_state.inner().clone();
+    data_task(move || {
+        vault::remove_master_password(&vault_state, &current_password)
+    })
+    .await
 }
 
 #[tauri::command]
-fn totp_get_config() -> TotpConfig {
-    totp::get_config()
+async fn totp_get_config() -> Result<TotpConfig, String> {
+    data_task(move || {
+        totp::get_config()
+    })
+    .await
 }
 
 #[tauri::command]
@@ -148,28 +209,43 @@ fn totp_generate_secret() -> TotpSetupInfo {
 }
 
 #[tauri::command]
-fn totp_update_idle_timeout(mins: u32) -> Result<(), String> {
-    totp::update_idle_timeout(mins)
+async fn totp_update_idle_timeout(mins: u32) -> Result<(), String> {
+    data_task(move || {
+        totp::update_idle_timeout(mins)
+    })
+    .await
 }
 
 #[tauri::command]
-fn totp_enable(secret: String, code: String) -> Result<Vec<String>, String> {
-    totp::enable_totp(&secret, &code)
+async fn totp_enable(secret: String, code: String) -> Result<Vec<String>, String> {
+    data_task(move || {
+        totp::enable_totp(&secret, &code)
+    })
+    .await
 }
 
 #[tauri::command]
-fn totp_disable(code_or_backup: String) -> Result<(), String> {
-    totp::disable_totp(&code_or_backup)
+async fn totp_disable(code_or_backup: String) -> Result<(), String> {
+    data_task(move || {
+        totp::disable_totp(&code_or_backup)
+    })
+    .await
 }
 
 #[tauri::command]
-fn totp_generate_emergency_recovery_codes() -> Result<Vec<String>, String> {
-    totp::generate_emergency_recovery_codes()
+async fn totp_generate_emergency_recovery_codes() -> Result<Vec<String>, String> {
+    data_task(move || {
+        totp::generate_emergency_recovery_codes()
+    })
+    .await
 }
 
 #[tauri::command]
-fn totp_validate_login(code_or_backup: String) -> Result<bool, String> {
-    totp::validate_login_code(&code_or_backup)
+async fn totp_validate_login(code_or_backup: String) -> Result<bool, String> {
+    data_task(move || {
+        totp::validate_login_code(&code_or_backup)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -180,9 +256,7 @@ async fn ssh_connect(
 ) -> Result<String, String> {
     eprintln!("[ssh_connect] Connecting to {}:{} as {}", config.host, config.port, config.username);
     let mgr = manager.inner().clone();
-    tokio::task::spawn_blocking(move || ssh::connect_ssh(app, &mgr, config))
-        .await
-        .map_err(|e| format!("Task failed: {}", e))?
+    blocking(move || ssh::connect_ssh(app, &mgr, config)).await
 }
 
 #[tauri::command]
@@ -211,61 +285,76 @@ fn ssh_resize_pty(
 }
 
 #[tauri::command]
-fn local_list_dir(
+async fn local_list_dir(
     path: String,
     offset: usize,
     limit: usize,
 ) -> Result<PaginatedEntries, String> {
-    local_fs::read_local_dir(&path, offset, limit)
+    blocking(move || {
+        local_fs::read_local_dir(&path, offset, limit)
+    })
+    .await
 }
 
 #[tauri::command]
-fn sftp_list_dir(
-    manager: State<SessionManager>,
+async fn sftp_list_dir(
+    manager: State<'_, SessionManager>,
     session_id: String,
     remote_path: String,
     offset: usize,
     limit: usize,
 ) -> Result<PaginatedEntries, String> {
-    sftp::list_sftp_dir(&manager, &session_id, &remote_path, offset, limit)
+    let manager = manager.inner().clone();
+    blocking(move || {
+        sftp::list_sftp_dir(&manager, &session_id, &remote_path, offset, limit)
+    })
+    .await
 }
 
 #[tauri::command]
-fn sftp_download(
+async fn sftp_download(
     app: AppHandle,
-    manager: State<SessionManager>,
+    manager: State<'_, SessionManager>,
     session_id: String,
     remote_path: String,
     local_path: String,
     transfer_id: String,
 ) -> Result<(), String> {
-    sftp::download_sftp_file(
-        app,
-        &manager,
-        &session_id,
-        &remote_path,
-        &local_path,
-        &transfer_id,
-    )
+    let manager = manager.inner().clone();
+    blocking(move || {
+        sftp::download_sftp_file(
+            app,
+            &manager,
+            &session_id,
+            &remote_path,
+            &local_path,
+            &transfer_id,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-fn sftp_upload(
+async fn sftp_upload(
     app: AppHandle,
-    manager: State<SessionManager>,
+    manager: State<'_, SessionManager>,
     session_id: String,
     local_path: String,
     remote_path: String,
     transfer_id: String,
 ) -> Result<(), String> {
-    sftp::upload_sftp_file(
-        app,
-        &manager,
-        &session_id,
-        &local_path,
-        &remote_path,
-        &transfer_id,
-    )
+    let manager = manager.inner().clone();
+    blocking(move || {
+        sftp::upload_sftp_file(
+            app,
+            &manager,
+            &session_id,
+            &local_path,
+            &remote_path,
+            &transfer_id,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -281,122 +370,178 @@ fn sftp_cancel_transfer(
 }
 
 #[tauri::command]
-fn local_stat(path: String) -> models::FileStatInfo {
-    local_fs::stat_local_path(&path)
+async fn local_stat(path: String) -> Result<models::FileStatInfo, String> {
+    blocking(move || {
+        Ok(local_fs::stat_local_path(&path))
+    })
+    .await
 }
 
 #[tauri::command]
-fn sftp_stat(
-    manager: State<SessionManager>,
+async fn sftp_stat(
+    manager: State<'_, SessionManager>,
     session_id: String,
     path: String,
 ) -> Result<models::FileStatInfo, String> {
-    sftp::stat_sftp_path(&manager, &session_id, &path)
+    let manager = manager.inner().clone();
+    blocking(move || {
+        sftp::stat_sftp_path(&manager, &session_id, &path)
+    })
+    .await
 }
 
 #[tauri::command]
-fn local_remove(path: String, is_dir: bool) -> Result<(), String> {
-    local_fs::remove_local_path(&path, is_dir)
+async fn local_remove(path: String, is_dir: bool) -> Result<(), String> {
+    blocking(move || {
+        local_fs::remove_local_path(&path, is_dir)
+    })
+    .await
 }
 
 #[tauri::command]
-fn local_rename(old_path: String, new_path: String) -> Result<(), String> {
-    local_fs::rename_local_path(&old_path, &new_path)
+async fn local_rename(old_path: String, new_path: String) -> Result<(), String> {
+    blocking(move || {
+        local_fs::rename_local_path(&old_path, &new_path)
+    })
+    .await
 }
 
 #[tauri::command]
-fn local_mkdir(path: String) -> Result<(), String> {
-    local_fs::create_local_dir(&path)
+async fn local_mkdir(path: String) -> Result<(), String> {
+    blocking(move || {
+        local_fs::create_local_dir(&path)
+    })
+    .await
 }
 
 #[tauri::command]
-fn local_touch(path: String) -> Result<(), String> {
-    local_fs::create_local_file(&path)
+async fn local_touch(path: String) -> Result<(), String> {
+    blocking(move || {
+        local_fs::create_local_file(&path)
+    })
+    .await
 }
 
 #[tauri::command]
-fn sftp_remove(
-    manager: State<SessionManager>,
+async fn sftp_remove(
+    manager: State<'_, SessionManager>,
     session_id: String,
     path: String,
     is_dir: bool,
 ) -> Result<(), String> {
-    sftp::remove_sftp_path(&manager, &session_id, &path, is_dir)
+    let manager = manager.inner().clone();
+    blocking(move || {
+        sftp::remove_sftp_path(&manager, &session_id, &path, is_dir)
+    })
+    .await
 }
 
 #[tauri::command]
-fn sftp_rename(
-    manager: State<SessionManager>,
+async fn sftp_rename(
+    manager: State<'_, SessionManager>,
     session_id: String,
     old_path: String,
     new_path: String,
 ) -> Result<(), String> {
-    sftp::rename_sftp_path(&manager, &session_id, &old_path, &new_path)
+    let manager = manager.inner().clone();
+    blocking(move || {
+        sftp::rename_sftp_path(&manager, &session_id, &old_path, &new_path)
+    })
+    .await
 }
 
 #[tauri::command]
-fn sftp_mkdir(
-    manager: State<SessionManager>,
+async fn sftp_mkdir(
+    manager: State<'_, SessionManager>,
     session_id: String,
     path: String,
 ) -> Result<(), String> {
-    sftp::mkdir_sftp(&manager, &session_id, &path)
+    let manager = manager.inner().clone();
+    blocking(move || {
+        sftp::mkdir_sftp(&manager, &session_id, &path)
+    })
+    .await
 }
 
 #[tauri::command]
-fn sftp_touch(
-    manager: State<SessionManager>,
+async fn sftp_touch(
+    manager: State<'_, SessionManager>,
     session_id: String,
     path: String,
 ) -> Result<(), String> {
-    sftp::touch_sftp(&manager, &session_id, &path)
+    let manager = manager.inner().clone();
+    blocking(move || {
+        sftp::touch_sftp(&manager, &session_id, &path)
+    })
+    .await
 }
 
 #[tauri::command]
-fn sftp_chmod(
-    manager: State<SessionManager>,
+async fn sftp_chmod(
+    manager: State<'_, SessionManager>,
     session_id: String,
     path: String,
     mode: u32,
 ) -> Result<(), String> {
-    sftp::chmod_sftp(&manager, &session_id, &path, mode)
+    let manager = manager.inner().clone();
+    blocking(move || {
+        sftp::chmod_sftp(&manager, &session_id, &path, mode)
+    })
+    .await
 }
 
 #[tauri::command]
-fn sftp_read_text_file(
-    manager: State<SessionManager>,
+async fn sftp_read_text_file(
+    manager: State<'_, SessionManager>,
     session_id: String,
     path: String,
     max_bytes: Option<usize>,
 ) -> Result<String, String> {
-    let limit = max_bytes.unwrap_or(2 * 1024 * 1024); // default 2MB
-    sftp::read_sftp_text_file(&manager, &session_id, &path, limit)
+    let manager = manager.inner().clone();
+    blocking(move || {
+        let limit = max_bytes.unwrap_or(2 * 1024 * 1024); // default 2MB
+        sftp::read_sftp_text_file(&manager, &session_id, &path, limit)
+    })
+    .await
 }
 
 #[tauri::command]
-fn sftp_write_text_file(
-    manager: State<SessionManager>,
+async fn sftp_write_text_file(
+    manager: State<'_, SessionManager>,
     session_id: String,
     path: String,
     content: String,
 ) -> Result<(), String> {
-    sftp::write_sftp_text_file(&manager, &session_id, &path, &content)
+    let manager = manager.inner().clone();
+    blocking(move || {
+        sftp::write_sftp_text_file(&manager, &session_id, &path, &content)
+    })
+    .await
 }
 
 #[tauri::command]
-fn local_read_text_file(path: String, max_bytes: Option<usize>) -> Result<String, String> {
-    let limit = max_bytes.unwrap_or(2 * 1024 * 1024);
-    local_fs::read_local_text_file(&path, limit)
+async fn local_read_text_file(path: String, max_bytes: Option<usize>) -> Result<String, String> {
+    blocking(move || {
+        let limit = max_bytes.unwrap_or(2 * 1024 * 1024);
+        local_fs::read_local_text_file(&path, limit)
+    })
+    .await
 }
 
 #[tauri::command]
-fn local_write_text_file(path: String, content: String) -> Result<(), String> {
-    local_fs::write_local_text_file(&path, &content)
+async fn local_write_text_file(path: String, content: String) -> Result<(), String> {
+    blocking(move || {
+        local_fs::write_local_text_file(&path, &content)
+    })
+    .await
 }
 
 #[tauri::command]
-fn open_in_external_editor(path: String, custom_command: Option<String>) -> Result<(), String> {
-    local_fs::open_file_in_editor(&path, custom_command.as_deref())
+async fn open_in_external_editor(path: String, custom_command: Option<String>) -> Result<(), String> {
+    blocking(move || {
+        local_fs::open_file_in_editor(&path, custom_command.as_deref())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -469,18 +614,25 @@ async fn start_native_drag<R: tauri::Runtime>(
     rx.recv().map_err(|e| e.to_string())?
 }
 #[tauri::command]
-fn sftp_download_sync(
-    manager: State<SessionManager>,
+async fn sftp_download_sync(
+    manager: State<'_, SessionManager>,
     session_id: String,
     remote_path: String,
     local_path: String,
 ) -> Result<(), String> {
-    sftp::download_sftp_file_sync(&manager, &session_id, &remote_path, &local_path)
+    let manager = manager.inner().clone();
+    blocking(move || {
+        sftp::download_sftp_file_sync(&manager, &session_id, &remote_path, &local_path)
+    })
+    .await
 }
 
 #[tauri::command]
-fn local_copy(src: String, dest: String) -> Result<(), String> {
-    local_fs::copy_local_item(&src, &dest)
+async fn local_copy(src: String, dest: String) -> Result<(), String> {
+    blocking(move || {
+        local_fs::copy_local_item(&src, &dest)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -491,37 +643,19 @@ async fn watch_and_sync_remote_file(
     remote_path: String,
     local_path: String,
 ) -> Result<(), String> {
-    use std::fs;
     use tauri::Emitter;
 
-    let mgr = manager.inner().clone();
-    tauri::async_runtime::spawn(async move {
-        let mut last_mtime = fs::metadata(&local_path).and_then(|m| m.modified()).ok();
-        loop {
-            tokio::time::sleep(tokio::time::Duration::from_millis(800)).await;
-            if mgr.get_session(&session_id).is_none() {
-                break;
-            }
-            if let Ok(meta) = fs::metadata(&local_path) {
-                if let Ok(mtime) = meta.modified() {
-                    if Some(mtime) != last_mtime {
-                        last_mtime = Some(mtime);
-                        if let Ok(bytes) = fs::read(&local_path) {
-                            if let Ok(text) = String::from_utf8(bytes) {
-                                if sftp::write_sftp_text_file(&mgr, &session_id, &remote_path, &text).is_ok() {
-                                    let _ = app.emit("remote-file-synced", serde_json::json!({
-                                        "sessionId": session_id,
-                                        "remotePath": remote_path,
-                                    }));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    });
-    Ok(())
+    let manager = manager.inner().clone();
+    blocking(move || {
+        let payload = serde_json::json!({
+            "sessionId": session_id,
+            "remotePath": remote_path,
+        });
+        sftp::watch_remote_file(manager, session_id, remote_path, local_path, move || {
+            let _ = app.emit("remote-file-synced", payload.clone());
+        })
+    })
+    .await
 }
 
 #[tauri::command]

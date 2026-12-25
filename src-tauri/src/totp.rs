@@ -100,11 +100,15 @@ fn totp_file_path() -> Result<PathBuf, String> {
 
 /// Read totp.json, migrating a legacy plaintext secret into `store`. If the keychain write fails
 /// the secret stays in memory (and thus in the file on the next write) and migration is retried.
-fn load(path: &Path, store: &dyn SecretStore) -> SavedTotpData {
-    let mut data: SavedTotpData = fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+fn load(path: &Path, store: &dyn SecretStore) -> Result<SavedTotpData, String> {
+    // Only a missing file means "not configured". Anything else fails closed, and because every
+    // writer goes through here, an unreadable file is never overwritten with defaults.
+    let mut data: SavedTotpData = match fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|e| format!("2FA settings file '{}' is corrupt: {e}", path.display()))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => SavedTotpData::default(),
+        Err(e) => return Err(format!("Cannot read 2FA settings file '{}': {e}", path.display())),
+    };
 
     if !data.secret.is_empty() {
         match store.set(&data.secret) {
@@ -117,13 +121,13 @@ fn load(path: &Path, store: &dyn SecretStore) -> SavedTotpData {
             Err(e) => eprintln!("[ShellFerry] TOTP secret migration deferred: {e}"),
         }
     }
-    data
+    Ok(data)
 }
 
 fn save(path: &Path, data: &SavedTotpData) -> Result<(), String> {
     let json = serde_json::to_string_pretty(data)
         .map_err(|e| format!("Failed to serialize TOTP data: {e}"))?;
-    fs::write(path, json).map_err(|e| format!("Failed to write TOTP file: {e}"))
+    crate::paths::write_atomic(path, json.as_bytes()).map_err(|e| format!("Failed to write TOTP file: {e}"))
 }
 
 /// The active secret: legacy in-file value if migration is pending, else the keychain.
@@ -274,8 +278,8 @@ fn new_backup_codes() -> (Vec<String>, Vec<String>) {
 
 // Public API: real file + OS keychain.
 
-pub fn get_config() -> TotpConfig {
-    get_config_in(&totp_file_path().unwrap_or_default(), &KeyringStore)
+pub fn get_config() -> Result<TotpConfig, String> {
+    get_config_in(&totp_file_path()?, &KeyringStore)
 }
 
 pub fn update_idle_timeout(mins: u32) -> Result<(), String> {
@@ -288,7 +292,7 @@ pub fn enable_totp(secret: &str, initial_code: &str) -> Result<Vec<String>, Stri
 
 pub fn generate_emergency_recovery_codes() -> Result<Vec<String>, String> {
     let path = totp_file_path()?;
-    let mut data = load(&path, &KeyringStore);
+    let mut data = load(&path, &KeyringStore)?;
     let (codes, hashes) = new_backup_codes();
     data.backup_code_hashes = hashes;
     save(&path, &data)?;
@@ -305,17 +309,17 @@ pub fn validate_login_code(code_or_backup: &str) -> Result<bool, String> {
 
 // Testable cores.
 
-fn get_config_in(path: &Path, store: &dyn SecretStore) -> TotpConfig {
-    let data = load(path, store);
-    TotpConfig {
+fn get_config_in(path: &Path, store: &dyn SecretStore) -> Result<TotpConfig, String> {
+    let data = load(path, store)?;
+    Ok(TotpConfig {
         enabled: data.enabled,
         idle_timeout_mins: data.idle_timeout_mins,
         has_backup_codes: !data.backup_code_hashes.is_empty(),
-    }
+    })
 }
 
 fn update_idle_timeout_in(path: &Path, store: &dyn SecretStore, mins: u32) -> Result<(), String> {
-    let mut data = load(path, store);
+    let mut data = load(path, store)?;
     data.idle_timeout_mins = mins;
     save(path, &data)
 }
@@ -331,11 +335,12 @@ fn enable_totp_in(
         return Err("Invalid TOTP verification code. Ensure your device clock is accurate.".to_string());
     }
 
+    let mut data = load(path, store)?;
+
     // Keychain first: if it is unavailable, 2FA stays off rather than falling back to plaintext.
     store.set(secret)?;
 
     let (codes, hashes) = new_backup_codes();
-    let mut data = load(path, store);
     data.enabled = true;
     data.secret.clear();
     data.backup_code_hashes = hashes;
@@ -349,7 +354,7 @@ fn disable_totp_in(
     code_or_backup: &str,
     now: u64,
 ) -> Result<(), String> {
-    let mut data = load(path, store);
+    let mut data = load(path, store)?;
     if !data.enabled {
         return Ok(());
     }
@@ -378,9 +383,11 @@ fn validate_login_code_in(
     code_or_backup: &str,
     now: u64,
 ) -> Result<bool, String> {
-    let mut data = load(path, store);
+    let mut data = load(path, store)?;
+    // Nothing to check against means no code is valid. The lock screen also guards biometric-only
+    // users, so accepting anything here would open it to any text.
     if !data.enabled && data.backup_code_hashes.is_empty() {
-        return Ok(true);
+        return Ok(false);
     }
 
     if data.enabled
@@ -393,7 +400,8 @@ fn validate_login_code_in(
     let hashed = hash_code(code_or_backup);
     if let Some(pos) = data.backup_code_hashes.iter().position(|h| h == &hashed) {
         data.backup_code_hashes.remove(pos);
-        let _ = save(path, &data);
+        // A code that could not be marked used must not be accepted.
+        save(path, &data)?;
         return Ok(true);
     }
 
@@ -498,7 +506,7 @@ mod tests {
         legacy_file(&path);
         let store = MemStore::default();
 
-        assert!(get_config_in(&path, &store).enabled);
+        assert!(get_config_in(&path, &store).unwrap().enabled);
         assert_eq!(store.get().unwrap().as_deref(), Some(SECRET));
         assert!(!fs::read_to_string(&path).unwrap().contains(SECRET));
         assert!(validate_login_code_in(&path, &store, CODE, NOW).unwrap());
@@ -524,7 +532,7 @@ mod tests {
         assert!(disable_totp_in(&path, &store, "000000", NOW).is_err());
         disable_totp_in(&path, &store, CODE, NOW).unwrap();
         assert!(store.get().unwrap().is_none());
-        assert!(!get_config_in(&path, &store).enabled);
+        assert!(!get_config_in(&path, &store).unwrap().enabled);
     }
 
     #[test]
@@ -537,6 +545,30 @@ mod tests {
         assert!(!validate_login_code_in(&path, &store, CODE, NOW).unwrap());
         assert!(validate_login_code_in(&path, &store, &codes[0], NOW).unwrap());
         assert!(!validate_login_code_in(&path, &store, &codes[0], NOW).unwrap(), "single use");
+    }
+
+    #[test]
+    fn corrupt_file_fails_closed_and_is_not_overwritten() {
+        let path = tmp_file("corrupt");
+        let store = MemStore::default();
+        fs::write(&path, "{ not json").unwrap();
+
+        assert!(get_config_in(&path, &store).unwrap_err().contains("totp.json"));
+        assert!(update_idle_timeout_in(&path, &store, 5).is_err());
+        assert!(enable_totp_in(&path, &store, SECRET, CODE, NOW).is_err());
+        assert!(disable_totp_in(&path, &store, CODE, NOW).is_err());
+        assert!(validate_login_code_in(&path, &store, CODE, NOW).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ not json");
+        assert!(store.get().unwrap().is_none());
+    }
+
+    #[test]
+    fn no_code_is_accepted_when_nothing_is_configured() {
+        let path = tmp_file("unconfigured");
+        let store = MemStore::default();
+        assert!(!get_config_in(&path, &store).unwrap().enabled);
+        assert!(!validate_login_code_in(&path, &store, "anything", NOW).unwrap());
+        assert!(!validate_login_code_in(&path, &store, "", NOW).unwrap());
     }
 
     #[test]

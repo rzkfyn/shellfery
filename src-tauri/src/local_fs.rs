@@ -321,11 +321,16 @@ pub fn create_local_file(path_str: &str) -> Result<(), String> {
         }
     }
     fs::OpenOptions::new()
-        .create(true)
+        .create_new(true)
         .write(true)
-        .truncate(false)
         .open(&p)
-        .map_err(|e| format!("Failed to create file '{}': {}", path_str, e))
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                format!("File already exists: '{}'", path_str)
+            } else {
+                format!("Failed to create file '{}': {}", path_str, e)
+            }
+        })
         .map(|_| ())
 }
 
@@ -361,6 +366,10 @@ pub fn write_local_text_file(path_str: &str, content: &str) -> Result<(), String
 pub fn copy_local_item(src: &str, dest: &str) -> Result<(), String> {
     let src_p = validate_local_path(src, PathAccessMode::Read)?;
     let dest_p = validate_local_path(dest, PathAccessMode::Write)?;
+    // Copying a file onto itself empties it; copying a folder into itself never ends.
+    if dest_p.starts_with(&src_p) {
+        return Err(format!("Cannot copy '{}' onto or into itself", src));
+    }
     if src_p.is_dir() {
         if !dest_p.exists() {
             fs::create_dir_all(&dest_p).map_err(|e| format!("Failed to create destination dir: {}", e))?;
@@ -395,8 +404,11 @@ pub fn open_file_in_editor(path_str: &str, custom_command: Option<&str>) -> Resu
         if !trimmed.is_empty() {
             #[cfg(target_os = "windows")]
             {
-                std::process::Command::new("cmd")
-                    .args(["/C", &format!("{} \"{}\"", trimmed, target_str)])
+                // No `cmd /C`: a file name such as `a&calc.txt` must stay one argument.
+                let (program, args) = windows_editor_command(trimmed);
+                std::process::Command::new(program)
+                    .args(args)
+                    .arg(&target_str)
                     .spawn()
                     .map_err(|e| format!("Failed to launch custom editor '{}': {}", trimmed, e))?;
                 return Ok(());
@@ -414,12 +426,7 @@ pub fn open_file_in_editor(path_str: &str, custom_command: Option<&str>) -> Resu
 
     // Default OS application
     #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &target_str])
-            .spawn()
-            .map_err(|e| format!("Failed to open file with system default handler: {}", e))?;
-    }
+    shell_open(&p)?;
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open")
@@ -435,6 +442,120 @@ pub fn open_file_in_editor(path_str: &str, custom_command: Option<&str>) -> Resu
             .map_err(|e| format!("Failed to open file with system default handler: {}", e))?;
     }
     Ok(())
+}
+
+/// Open with the default application. ShellExecuteW takes the path as is: no shell parses it.
+#[cfg(target_os = "windows")]
+fn shell_open(path: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let code = unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        ShellExecuteW(
+            HWND::default(),
+            w!("open"),
+            PCWSTR(wide.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    }
+    .0 as isize;
+    // Values above 32 mean success.
+    if code > 32 {
+        Ok(())
+    } else {
+        Err(format!("Failed to open file with system default handler (code {})", code))
+    }
+}
+
+/// Split a user-configured editor command into program and arguments without a shell.
+/// Understands double quotes, `%VAR%`, unquoted paths with spaces and PATH lookup of `.cmd` shims.
+#[cfg(target_os = "windows")]
+fn windows_editor_command(command: &str) -> (PathBuf, Vec<String>) {
+    let expanded = expand_env(command);
+    let mut parts = Vec::new();
+    let (mut part, mut quoted) = (String::new(), false);
+    for c in expanded.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            c if c.is_whitespace() && !quoted => {
+                if !part.is_empty() {
+                    parts.push(std::mem::take(&mut part));
+                }
+            }
+            c => part.push(c),
+        }
+    }
+    if !part.is_empty() {
+        parts.push(part);
+    }
+
+    // `C:\Program Files\Editor\editor.exe -n` without quotes: take the longest existing prefix.
+    let used = (1..=parts.len())
+        .rev()
+        .find(|&n| PathBuf::from(parts[..n].join(" ")).is_file())
+        .unwrap_or(1.min(parts.len()));
+    let program = parts[..used].join(" ");
+    (find_program(&program), parts.split_off(used))
+}
+
+#[cfg(target_os = "windows")]
+fn expand_env(text: &str) -> String {
+    let pieces: Vec<&str> = text.split('%').collect();
+    let mut out = pieces[0].to_string();
+    let mut i = 1;
+    while i < pieces.len() {
+        match std::env::var(pieces[i]) {
+            Ok(value) if i + 1 < pieces.len() => {
+                out.push_str(&value);
+                out.push_str(pieces[i + 1]);
+                i += 2;
+            }
+            _ => {
+                out.push('%');
+                out.push_str(pieces[i]);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// `CreateProcess` only finds `.exe` on PATH; editors such as `code` are `.cmd` scripts.
+/// Rust escapes arguments safely for `.cmd`/`.bat` when given the full file name.
+#[cfg(target_os = "windows")]
+fn find_program(name: &str) -> PathBuf {
+    let given = PathBuf::from(name);
+    if given.extension().is_some() && given.is_file() {
+        return given;
+    }
+    let dirs: Vec<PathBuf> = if name.contains(['\\', '/']) {
+        vec![PathBuf::new()]
+    } else {
+        std::env::var_os("PATH")
+            .map(|p| std::env::split_paths(&p).collect())
+            .unwrap_or_default()
+    };
+    for dir in dirs {
+        for ext in ["exe", "cmd", "bat", "com"] {
+            let candidate = dir.join(format!("{name}.{ext}"));
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+        let exact = dir.join(name);
+        if exact.extension().is_some() && exact.is_file() {
+            return exact;
+        }
+    }
+    given
 }
 
 #[cfg(target_os = "windows")]
@@ -544,7 +665,7 @@ pub fn copy_files_to_system_clipboard(paths: &[String]) -> Result<(), String> {
     }
     let joined = paths
         .iter()
-        .map(|p| format!("POSIX file \"{}\"", p.replace('"', "\\\"")))
+        .map(|p| format!("POSIX file \"{}\"", p.replace('\\', "\\\\").replace('"', "\\\"")))
         .collect::<Vec<_>>()
         .join(", ");
     let script = format!("set the clipboard to {{{}}}", joined);
@@ -629,6 +750,67 @@ mod tests {
     }
 
     #[test]
+    fn create_and_self_copy_never_destroy_existing_data() {
+        let dir = std::env::temp_dir().join(format!("shellferry-local-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        let file = dir.join("keep.txt");
+        fs::write(&file, "data").unwrap();
+        let file_str = file.to_string_lossy().to_string();
+
+        assert!(create_local_file(&file_str).unwrap_err().contains("already exists"));
+        assert!(copy_local_item(&file_str, &file_str).is_err());
+        let dir_str = dir.to_string_lossy();
+        assert!(copy_local_item(&dir_str, &dir.join("sub").to_string_lossy()).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "data");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn editor_command_is_split_without_a_shell() {
+        let (_, args) = windows_editor_command(r#""C:\no such\ed.exe" -n --title "a b""#);
+        assert_eq!(args, ["-n", "--title", "a b"]);
+
+        // Unquoted program path with spaces.
+        let dir = std::env::temp_dir().join(format!("shellferry ed {}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("my editor.cmd");
+        fs::write(&exe, "").unwrap();
+        let (program, args) = windows_editor_command(&format!("{} -w", exe.display()));
+        assert_eq!((program, args), (exe, vec!["-w".to_string()]));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn custom_editor_never_executes_the_file_name() {
+        let dir = std::env::temp_dir().join(format!("shellferry-inject-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        // A `.cmd` editor, like `code`, is the case where cmd.exe is still involved.
+        let editor = dir.join("editor.cmd");
+        fs::write(&editor, "@echo off\r\n>\"%~dp0out.txt\" echo \"%~1\"\r\n").unwrap();
+        let name = "a&mkdir pwned&.txt";
+        let target = dir.join(name);
+        fs::write(&target, "x").unwrap();
+
+        open_file_in_editor(&target.to_string_lossy(), Some(&editor.to_string_lossy())).unwrap();
+
+        let out = dir.join("out.txt");
+        let mut text = String::new();
+        for _ in 0..200 {
+            text = fs::read_to_string(&out).unwrap_or_default();
+            if text.contains('\n') {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(text.contains(name), "editor received: {text:?}");
+        assert!(!dir.join("pwned").exists());
+        assert!(!std::env::current_dir().unwrap().join("pwned").exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn test_local_file_stat() {
         let temp_file = std::env::temp_dir().join("openterm_stat_test.txt");
         let _ = fs::remove_file(&temp_file);
@@ -643,6 +825,19 @@ mod tests {
         assert!(!stat_exists.is_dir);
 
         let _ = fs::remove_file(&temp_file);
+    }
+
+    #[test]
+    fn tilde_path_resolves_under_home() {
+        // Nothing is created: the file does not need to exist.
+        let resolved = validate_local_path(
+            "~/.openterm/openterm-remote-cache/edit/0/shellferry-test.txt",
+            PathAccessMode::Read,
+        )
+        .unwrap();
+        assert!(!resolved.to_string_lossy().contains('~'), "{resolved:?}");
+        let home = dunce::canonicalize(dirs::home_dir().unwrap()).unwrap();
+        assert!(resolved.starts_with(home), "{resolved:?}");
     }
 
     #[test]

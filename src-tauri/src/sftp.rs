@@ -1,18 +1,21 @@
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::atomic::Ordering;
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
-use ssh2::FileStat;
-use tauri::{AppHandle, Emitter};
+use ssh2::{ErrorCode, FileStat, OpenFlags, OpenType};
+use tauri::{AppHandle, Emitter, Runtime};
 
 use crate::local_fs::{self, PathAccessMode};
 use crate::models::{FileEntry, FileStatInfo, PaginatedEntries, TransferProgress, TransferStatus};
-use crate::session::SessionManager;
+use crate::session::{ActiveSession, SessionManager};
 
 /// Normalizes a remote path into a clean POSIX path, resolving '.' and relative paths via SFTP realpath.
-pub fn normalize_remote_path(sftp: &ssh2::Sftp, remote_path: &str) -> String {
+/// Fails only when the connection does, so that callers do not wait for a second timeout.
+pub fn normalize_remote_path(sftp: &ssh2::Sftp, remote_path: &str) -> Result<String, String> {
     let clean = remote_path.replace('\\', "/");
     let target = if clean.is_empty() || clean == "." {
         Path::new(".")
@@ -20,22 +23,20 @@ pub fn normalize_remote_path(sftp: &ssh2::Sftp, remote_path: &str) -> String {
         Path::new(&clean)
     };
 
-    let resolved = sftp
-        .realpath(target)
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_else(|_| {
-            if clean.is_empty() || clean == "." {
-                "/".to_string()
-            } else {
-                clean
-            }
-        });
+    let resolved = match sftp.realpath(target) {
+        Ok(p) => p.to_string_lossy().replace('\\', "/"),
+        Err(e) if matches!(e.code(), ErrorCode::Session(_)) => {
+            return Err(format!("Failed to resolve remote path '{}': {}", clean, e))
+        }
+        Err(_) if clean.is_empty() || clean == "." => "/".to_string(),
+        Err(_) => clean,
+    };
 
-    if resolved.is_empty() || resolved == "." {
+    Ok(if resolved.is_empty() || resolved == "." {
         "/".to_string()
     } else {
         resolved
-    }
+    })
 }
 
 pub fn list_sftp_dir(
@@ -62,7 +63,7 @@ pub fn list_sftp_dir(
 
     let sftp = sftp_arc.lock();
 
-    let resolved_dir = normalize_remote_path(&sftp, remote_path);
+    let resolved_dir = normalize_remote_path(&sftp, remote_path)?;
     let path_to_read = Path::new(&resolved_dir);
 
     let dir_entries = sftp
@@ -145,13 +146,177 @@ fn extract_filename(path: &str) -> String {
         .to_string()
 }
 
+/// SFTP channels that transfers may hold at once per session. OpenSSH allows 10 per connection.
+const MAX_TRANSFER_CHANNELS: usize = 4;
+const CANCELLED: &str = "Transfer cancelled by user";
+
+type Emit<'a> = dyn Fn(TransferProgress) + 'a;
+
+struct ChannelSlot<'a>(&'a ActiveSession);
+
+impl Drop for ChannelSlot<'_> {
+    fn drop(&mut self) {
+        self.0.transfer_channels.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Run `run` on an SFTP channel of its own, so browsing and other transfers keep moving.
+/// Waits for a free slot. If the server refuses another channel, the browse channel is shared.
+///
+/// Using one channel without its lock would be unsound: libssh2 can return from a write with a
+/// request half sent, and another request on that channel would land in the middle of it.
+fn with_transfer_sftp<T>(
+    session: &ActiveSession,
+    cancel_token: &AtomicBool,
+    run: impl FnOnce(&ssh2::Sftp) -> Result<T, String>,
+) -> Result<T, String> {
+    let not_ready = || "SFTP subsystem not initialized".to_string();
+    let sftp_session = session.sftp_session.as_ref().ok_or_else(not_ready)?;
+    let shared = session.sftp.as_ref().ok_or_else(not_ready)?;
+
+    loop {
+        if cancel_token.load(Ordering::SeqCst) || session.torn_down.load(Ordering::SeqCst) {
+            return Err(CANCELLED.to_string());
+        }
+        let claimed = session.transfer_channels.fetch_update(
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+            |n| (n < MAX_TRANSFER_CHANNELS).then_some(n + 1),
+        );
+        if claimed.is_ok() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    let _slot = ChannelSlot(session);
+
+    let own = sftp_session.lock().sftp();
+    match own {
+        Ok(sftp) => run(&sftp),
+        Err(e) => {
+            eprintln!("[ShellFerry] no extra SFTP channel, sharing the browse channel: {}", e);
+            run(&shared.lock())
+        }
+    }
+}
+
+/// Individual failures inside a directory transfer. The walk continues past them.
+#[derive(Default)]
+struct Failures {
+    count: usize,
+    first: Option<String>,
+}
+
+impl Failures {
+    fn add(&mut self, error: String) {
+        self.count += 1;
+        self.first.get_or_insert(error);
+    }
+
+    /// Records a failure, but stops the whole transfer on cancel or a lost connection.
+    fn record(
+        &mut self,
+        sftp: &ssh2::Sftp,
+        cancel_token: &AtomicBool,
+        error: String,
+    ) -> Result<(), String> {
+        if cancel_token.load(Ordering::SeqCst) {
+            return Err(CANCELLED.to_string());
+        }
+        let lost = matches!(
+            sftp.stat(Path::new(".")),
+            Err(e) if matches!(e.code(), ErrorCode::Session(_))
+        );
+        if lost {
+            return Err(error);
+        }
+        self.add(error);
+        Ok(())
+    }
+
+    fn into_result(self) -> Result<(), String> {
+        match self.first {
+            None => Ok(()),
+            Some(first) => Err(format!("{} item(s) failed. First error: {}", self.count, first)),
+        }
+    }
+}
+
+fn progress(
+    transfer_id: &str,
+    file_name: &str,
+    bytes_transferred: u64,
+    total_bytes: u64,
+    status: TransferStatus,
+) -> TransferProgress {
+    TransferProgress {
+        transfer_id: transfer_id.to_string(),
+        file_name: file_name.to_string(),
+        bytes_transferred,
+        total_bytes,
+        percentage: if total_bytes > 0 {
+            (bytes_transferred as f32 / total_bytes as f32) * 100.0
+        } else {
+            0.0
+        },
+        status,
+        error: None,
+    }
+}
+
+/// Copy `from` to `to`, reporting each whole percent.
+fn copy_with_progress(
+    from: &mut dyn Read,
+    to: &mut dyn Write,
+    total_bytes: u64,
+    cancel_token: &AtomicBool,
+    emit: &Emit,
+    (transfer_id, file_name): (&str, &str),
+    sides: (&str, &str),
+) -> Result<(), String> {
+    let mut buffer = [0u8; 131072]; // 128 KB buffer
+    let mut bytes_transferred: u64 = 0;
+    let mut last_percent_reported = -1;
+
+    loop {
+        if cancel_token.load(Ordering::SeqCst) {
+            return Err(CANCELLED.to_string());
+        }
+
+        let n = from
+            .read(&mut buffer)
+            .map_err(|e| format!("{} read error: {}", sides.0, e))?;
+
+        if n == 0 {
+            return Ok(());
+        }
+
+        to.write_all(&buffer[..n])
+            .map_err(|e| format!("{} write error: {}", sides.1, e))?;
+
+        bytes_transferred += n as u64;
+
+        let update = progress(
+            transfer_id,
+            file_name,
+            bytes_transferred,
+            total_bytes,
+            TransferStatus::Transferring,
+        );
+        let current_percent_int = update.percentage as i32;
+        if current_percent_int != last_percent_reported || bytes_transferred == total_bytes {
+            last_percent_reported = current_percent_int;
+            emit(update);
+        }
+    }
+}
+
 fn upload_single_file(
     sftp: &ssh2::Sftp,
     local_path: &Path,
     remote_path: &str,
-    cancel_token: &std::sync::atomic::AtomicBool,
-    app_handle: &AppHandle,
-    event_name: &str,
+    cancel_token: &AtomicBool,
+    emit: &Emit,
     transfer_id: &str,
     file_name: &str,
 ) -> Result<(), String> {
@@ -161,129 +326,90 @@ fn upload_single_file(
     let meta = local_file
         .metadata()
         .map_err(|e| format!("Failed to read metadata: {}", e))?;
-    let total_bytes = meta.len();
 
     let mut remote_file = sftp
         .create(Path::new(remote_path))
         .map_err(|e| format!("Failed to create remote file '{}': {}", remote_path, e))?;
 
-    let mut buffer = [0u8; 131072]; // 128 KB buffer
-    let mut bytes_transferred: u64 = 0;
-    let mut last_percent_reported = -1;
-
-    loop {
-        if cancel_token.load(Ordering::SeqCst) {
-            let _ = app_handle.emit(
-                event_name,
-                TransferProgress {
-                    transfer_id: transfer_id.to_string(),
-                    file_name: file_name.to_string(),
-                    bytes_transferred,
-                    total_bytes,
-                    percentage: if total_bytes > 0 {
-                        (bytes_transferred as f32 / total_bytes as f32) * 100.0
-                    } else {
-                        0.0
-                    },
-                    status: TransferStatus::Cancelled,
-                    error: None,
-                },
-            );
-            return Err("Transfer cancelled by user".to_string());
-        }
-
-        let n = local_file
-            .read(&mut buffer)
-            .map_err(|e| format!("Local read error: {}", e))?;
-
-        if n == 0 {
-            break;
-        }
-
-        remote_file
-            .write_all(&buffer[..n])
-            .map_err(|e| format!("Remote write error: {}", e))?;
-
-        bytes_transferred += n as u64;
-
-        let percentage = if total_bytes > 0 {
-            (bytes_transferred as f32 / total_bytes as f32) * 100.0
-        } else {
-            0.0
-        };
-
-        let current_percent_int = percentage as i32;
-        if current_percent_int != last_percent_reported || bytes_transferred == total_bytes {
-            last_percent_reported = current_percent_int;
-            let _ = app_handle.emit(
-                event_name,
-                TransferProgress {
-                    transfer_id: transfer_id.to_string(),
-                    file_name: file_name.to_string(),
-                    bytes_transferred,
-                    total_bytes,
-                    percentage,
-                    status: TransferStatus::Transferring,
-                    error: None,
-                },
-            );
-        }
-    }
+    copy_with_progress(
+        &mut local_file,
+        &mut remote_file,
+        meta.len(),
+        cancel_token,
+        emit,
+        (transfer_id, file_name),
+        ("Local", "Remote"),
+    )?;
 
     remote_file.flush().ok();
     Ok(())
 }
 
+/// `Err` aborts the whole transfer; per-item problems go into `failures`.
 fn upload_dir_recursive(
     sftp: &ssh2::Sftp,
     local_dir: &Path,
     remote_dir: &str,
-    cancel_token: &std::sync::atomic::AtomicBool,
-    app_handle: &AppHandle,
-    event_name: &str,
+    cancel_token: &AtomicBool,
+    emit: &Emit,
     transfer_id: &str,
+    failures: &mut Failures,
 ) -> Result<(), String> {
-    let _ = sftp.mkdir(Path::new(remote_dir), 0o755);
+    if let Err(e) = sftp.mkdir(Path::new(remote_dir), 0o755) {
+        // Already existing is fine.
+        if !sftp.stat(Path::new(remote_dir)).is_ok_and(|s| s.is_dir()) {
+            let error = format!("Failed to create remote directory '{}': {}", remote_dir, e);
+            return failures.record(sftp, cancel_token, error);
+        }
+    }
 
-    if let Ok(entries) = std::fs::read_dir(local_dir) {
-        for entry_res in entries {
-            if cancel_token.load(Ordering::SeqCst) {
-                return Err("Transfer cancelled by user".to_string());
+    let read_error =
+        |e: std::io::Error| format!("Failed to read directory '{}': {}", local_dir.display(), e);
+    let entries = match std::fs::read_dir(local_dir) {
+        Ok(entries) => entries,
+        Err(e) => return failures.record(sftp, cancel_token, read_error(e)),
+    };
+
+    for entry_res in entries {
+        if cancel_token.load(Ordering::SeqCst) {
+            return Err(CANCELLED.to_string());
+        }
+        let (entry, file_type) = match entry_res.and_then(|e| e.file_type().map(|t| (e, t))) {
+            Ok(found) => found,
+            Err(e) => {
+                failures.add(read_error(e));
+                continue;
             }
-            if let Ok(entry) = entry_res {
-                let Ok(file_type) = entry.file_type() else {
-                    continue;
-                };
-                // Skip symlinks to prevent traversal attacks
-                if file_type.is_symlink() {
-                    continue;
-                }
-                let entry_path = entry.path();
-                let child_name = entry.file_name().to_string_lossy().to_string();
-                let remote_child = format!("{}/{}", remote_dir.trim_end_matches('/'), child_name);
+        };
+        // Skip symlinks to prevent traversal attacks
+        if file_type.is_symlink() {
+            continue;
+        }
+        let entry_path = entry.path();
+        let child_name = entry.file_name().to_string_lossy().to_string();
+        let remote_child = format!("{}/{}", remote_dir.trim_end_matches('/'), child_name);
 
-                if file_type.is_dir() {
-                    upload_dir_recursive(
-                        sftp,
-                        &entry_path,
-                        &remote_child,
-                        cancel_token,
-                        app_handle,
-                        event_name,
-                        transfer_id,
-                    )?;
-                } else if file_type.is_file() {
-                    let _ = upload_single_file(
-                        sftp,
-                        &entry_path,
-                        &remote_child,
-                        cancel_token,
-                        app_handle,
-                        event_name,
-                        transfer_id,
-                        &child_name,
-                    );
-                }
+        if file_type.is_dir() {
+            upload_dir_recursive(
+                sftp,
+                &entry_path,
+                &remote_child,
+                cancel_token,
+                emit,
+                transfer_id,
+                failures,
+            )?;
+        } else if file_type.is_file() {
+            if let Err(e) = upload_single_file(
+                sftp,
+                &entry_path,
+                &remote_child,
+                cancel_token,
+                emit,
+                transfer_id,
+                &child_name,
+            ) {
+                failures.record(sftp, cancel_token, e)?;
             }
         }
     }
@@ -294,9 +420,8 @@ fn download_single_file(
     sftp: &ssh2::Sftp,
     remote_path: &str,
     local_path: &Path,
-    cancel_token: &std::sync::atomic::AtomicBool,
-    app_handle: &AppHandle,
-    event_name: &str,
+    cancel_token: &AtomicBool,
+    emit: &Emit,
     transfer_id: &str,
     file_name: &str,
 ) -> Result<(), String> {
@@ -315,133 +440,95 @@ fn download_single_file(
     let stat = remote_file
         .stat()
         .map_err(|e| format!("Failed to stat remote file: {}", e))?;
-    let total_bytes = stat.size.unwrap_or(0);
 
     let mut local_file = File::create(local_path)
         .map_err(|e| format!("Failed to create local file '{}': {}", local_path.display(), e))?;
 
-    let mut buffer = [0u8; 131072]; // 128 KB buffer
-    let mut bytes_transferred: u64 = 0;
-    let mut last_percent_reported = -1;
-
-    loop {
-        if cancel_token.load(Ordering::SeqCst) {
-            let _ = app_handle.emit(
-                event_name,
-                TransferProgress {
-                    transfer_id: transfer_id.to_string(),
-                    file_name: file_name.to_string(),
-                    bytes_transferred,
-                    total_bytes,
-                    percentage: if total_bytes > 0 {
-                        (bytes_transferred as f32 / total_bytes as f32) * 100.0
-                    } else {
-                        0.0
-                    },
-                    status: TransferStatus::Cancelled,
-                    error: None,
-                },
-            );
-            return Err("Transfer cancelled by user".to_string());
-        }
-
-        let n = remote_file
-            .read(&mut buffer)
-            .map_err(|e| format!("Remote read error: {}", e))?;
-
-        if n == 0 {
-            break;
-        }
-
-        local_file
-            .write_all(&buffer[..n])
-            .map_err(|e| format!("Local write error: {}", e))?;
-
-        bytes_transferred += n as u64;
-
-        let percentage = if total_bytes > 0 {
-            (bytes_transferred as f32 / total_bytes as f32) * 100.0
-        } else {
-            0.0
-        };
-
-        let current_percent_int = percentage as i32;
-        if current_percent_int != last_percent_reported || bytes_transferred == total_bytes {
-            last_percent_reported = current_percent_int;
-            let _ = app_handle.emit(
-                event_name,
-                TransferProgress {
-                    transfer_id: transfer_id.to_string(),
-                    file_name: file_name.to_string(),
-                    bytes_transferred,
-                    total_bytes,
-                    percentage,
-                    status: TransferStatus::Transferring,
-                    error: None,
-                },
-            );
-        }
-    }
+    copy_with_progress(
+        &mut remote_file,
+        &mut local_file,
+        stat.size.unwrap_or(0),
+        cancel_token,
+        emit,
+        (transfer_id, file_name),
+        ("Remote", "Local"),
+    )?;
 
     local_file.flush().ok();
     Ok(())
 }
 
+/// `Err` aborts the whole transfer; per-item problems go into `failures`.
 fn download_dir_recursive(
     sftp: &ssh2::Sftp,
     remote_dir: &str,
     local_dir: &Path,
-    cancel_token: &std::sync::atomic::AtomicBool,
-    app_handle: &AppHandle,
-    event_name: &str,
+    cancel_token: &AtomicBool,
+    emit: &Emit,
     transfer_id: &str,
+    failures: &mut Failures,
 ) -> Result<(), String> {
-    std::fs::create_dir_all(local_dir).map_err(|e| {
-        format!("Failed to create local directory '{}': {}", local_dir.display(), e)
-    })?;
+    if let Err(e) = std::fs::create_dir_all(local_dir) {
+        let error = format!("Failed to create local directory '{}': {}", local_dir.display(), e);
+        return failures.record(sftp, cancel_token, error);
+    }
 
-    if let Ok(entries) = sftp.readdir(Path::new(remote_dir)) {
-        for (child_path, child_stat) in entries {
-            if cancel_token.load(Ordering::SeqCst) {
-                return Err("Transfer cancelled by user".to_string());
-            }
-            let child_name = child_path
-                .file_name()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_default();
-            if child_name == "." || child_name == ".." || child_name.is_empty() {
+    let entries = match sftp.readdir(Path::new(remote_dir)) {
+        Ok(entries) => entries,
+        Err(e) => {
+            let error = format!("Failed to read remote directory '{}': {}", remote_dir, e);
+            return failures.record(sftp, cancel_token, error);
+        }
+    };
+
+    for (child_path, child_stat) in entries {
+        if cancel_token.load(Ordering::SeqCst) {
+            return Err(CANCELLED.to_string());
+        }
+        let child_name = child_path
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if child_name == "." || child_name == ".." || child_name.is_empty() {
+            continue;
+        }
+
+        let remote_child = format!("{}/{}", remote_dir.trim_end_matches('/'), child_name);
+        let local_child = local_dir.join(&child_name);
+
+        if child_stat.is_dir() {
+            download_dir_recursive(
+                sftp,
+                &remote_child,
+                &local_child,
+                cancel_token,
+                emit,
+                transfer_id,
+                failures,
+            )?;
+        } else {
+            // Symlinks are followed to files only: linked directories could loop.
+            if child_stat.file_type().is_symlink()
+                && !sftp.stat(Path::new(&remote_child)).is_ok_and(|s| s.is_file())
+            {
                 continue;
             }
-
-            let remote_child = format!("{}/{}", remote_dir.trim_end_matches('/'), child_name);
-            let local_child = local_dir.join(&child_name);
-
-            if child_stat.is_dir() {
-                download_dir_recursive(
-                    sftp,
-                    &remote_child,
-                    &local_child,
-                    cancel_token,
-                    app_handle,
-                    event_name,
-                    transfer_id,
-                )?;
-            } else {
-                let _ = download_single_file(
-                    sftp,
-                    &remote_child,
-                    &local_child,
-                    cancel_token,
-                    app_handle,
-                    event_name,
-                    transfer_id,
-                    &child_name,
-                );
+            if let Err(e) = download_single_file(
+                sftp,
+                &remote_child,
+                &local_child,
+                cancel_token,
+                emit,
+                transfer_id,
+                &child_name,
+            ) {
+                failures.record(sftp, cancel_token, e)?;
             }
         }
     }
     Ok(())
 }
+
 /// Synchronous Direct SFTP Download (Blocks until bytes are completely written to disk)
 pub fn download_sftp_file_sync(
     manager: &SessionManager,
@@ -453,51 +540,81 @@ pub fn download_sftp_file_sync(
     let session = manager
         .get_session(session_id)
         .ok_or_else(|| format!("Session {} not found", session_id))?;
-    let sftp_arc = session
-        .sftp
-        .as_ref()
-        .ok_or_else(|| "SFTP subsystem not initialized".to_string())?;
-    let sftp = sftp_arc.lock();
 
     let remote_path_buf = remote_path.replace('\\', "/");
     let local_clean = validated_local.to_string_lossy().to_string();
     let local_clean = local_clean.trim_start_matches(r"\\?\");
     let local_path_obj = Path::new(local_clean);
 
-    if let Some(parent) = local_path_obj.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| {
-            format!("Failed to create local destination directory '{}': {}", parent.display(), e)
-        })?;
-    }
+    with_transfer_sftp(&session, &AtomicBool::new(false), |sftp| {
+        download_single_file(
+            sftp,
+            &remote_path_buf,
+            local_path_obj,
+            &AtomicBool::new(false),
+            &|_| {},
+            "",
+            "",
+        )
+    })
+}
 
-    let mut remote_file = sftp
-        .open(Path::new(&remote_path_buf))
-        .map_err(|e| format!("Failed to open remote file '{}': {}", remote_path, e))?;
+/// Run a transfer on its own thread and report exactly one final status.
+fn spawn_transfer<R: Runtime>(
+    app: AppHandle<R>,
+    manager: &SessionManager,
+    session_id: &str,
+    transfer_id: &str,
+    source_path: String,
+    run: impl FnOnce(&ssh2::Sftp, &AtomicBool, &Emit) -> Result<(), String> + Send + 'static,
+) -> Result<(), String> {
+    let session = manager
+        .get_session(session_id)
+        .ok_or_else(|| format!("Session {} not found", session_id))?;
 
-    let mut local_file = File::create(local_path_obj)
-        .map_err(|e| format!("Failed to create local file '{}': {}", local_path_obj.display(), e))?;
+    let cancel_token = manager.register_transfer(session_id, transfer_id.to_string());
+    let transfer_id = transfer_id.to_string();
+    let manager = manager.clone();
 
-    let mut buffer = [0u8; 131072]; // 128 KB buffer
-    loop {
-        let n = remote_file
-            .read(&mut buffer)
-            .map_err(|e| format!("Failed reading remote file: {}", e))?;
-        if n == 0 {
-            break;
-        }
-        local_file
-            .write_all(&buffer[..n])
-            .map_err(|e| format!("Failed writing local file: {}", e))?;
-    }
-    local_file.flush().map_err(|e| format!("Failed flushing local file: {}", e))?;
+    thread::spawn(move || {
+        let event_name = format!("transfer:progress:{}", transfer_id);
+        let file_name = extract_filename(&source_path);
+        let last = RefCell::new((file_name.clone(), 0, 0));
+        let emit = |update: TransferProgress| {
+            *last.borrow_mut() =
+                (update.file_name.clone(), update.bytes_transferred, update.total_bytes);
+            let _ = app.emit(&event_name, update);
+        };
+
+        let result = with_transfer_sftp(&session, &cancel_token, |sftp| {
+            run(sftp, &cancel_token, &emit)
+        });
+
+        let update = match result {
+            Ok(()) => TransferProgress {
+                percentage: 100.0,
+                ..progress(&transfer_id, &file_name, 0, 0, TransferStatus::Completed)
+            },
+            Err(_) if cancel_token.load(Ordering::SeqCst) => {
+                let (name, bytes, total) = last.borrow().clone();
+                progress(&transfer_id, &name, bytes, total, TransferStatus::Cancelled)
+            }
+            Err(error) => TransferProgress {
+                error: Some(error),
+                ..progress(&transfer_id, &source_path, 0, 0, TransferStatus::Failed)
+            },
+        };
+        let _ = app.emit(&event_name, update);
+
+        manager.remove_transfer(&transfer_id);
+    });
 
     Ok(())
 }
 
-
 /// Direct-to-Disk SFTP Download (Zero Binary in JavaScript)
-pub fn download_sftp_file(
-    app: AppHandle,
+pub fn download_sftp_file<R: Runtime>(
+    app: AppHandle<R>,
     manager: &SessionManager,
     session_id: &str,
     remote_path: &str,
@@ -505,99 +622,52 @@ pub fn download_sftp_file(
     transfer_id: &str,
 ) -> Result<(), String> {
     let validated_local = local_fs::validate_local_path(local_path, PathAccessMode::Write)?;
-    let session = manager
-        .get_session(session_id)
-        .ok_or_else(|| format!("Session {} not found", session_id))?;
-
-    let cancel_token = manager.register_transfer(transfer_id.to_string());
-    let session_clone = session.clone();
     let remote_path_buf = remote_path.replace('\\', "/");
     let local_path_buf = validated_local.to_string_lossy().to_string();
-    let transfer_id_buf = transfer_id.to_string();
-    let app_handle = app.clone();
-    let manager_clone = manager.clone();
+    let id = transfer_id.to_string();
 
-    thread::spawn(move || {
-        let event_name = format!("transfer:progress:{}", transfer_id_buf);
-        let file_name = extract_filename(&remote_path_buf);
-
-        let run_transfer = || -> Result<(), String> {
-            let sftp_arc = session_clone
-                .sftp
-                .as_ref()
-                .ok_or_else(|| "SFTP subsystem not initialized".to_string())?;
-            let sftp = sftp_arc.lock();
-
-            let local_clean = local_path_buf.trim_start_matches(r"\\?\");
-            let local_path_obj = Path::new(local_clean);
-
-            let remote_stat = sftp.stat(Path::new(&remote_path_buf)).ok();
-            let is_remote_dir = remote_stat.map(|s| s.is_dir()).unwrap_or(false);
+    spawn_transfer(
+        app,
+        manager,
+        session_id,
+        transfer_id,
+        remote_path_buf.clone(),
+        move |sftp, cancel_token, emit| {
+            let local_path_obj = Path::new(local_path_buf.trim_start_matches(r"\\?\"));
+            let is_remote_dir = sftp
+                .stat(Path::new(&remote_path_buf))
+                .is_ok_and(|s| s.is_dir());
 
             if is_remote_dir {
+                let mut failures = Failures::default();
                 download_dir_recursive(
-                    &sftp,
+                    sftp,
                     &remote_path_buf,
                     local_path_obj,
-                    &cancel_token,
-                    &app_handle,
-                    &event_name,
-                    &transfer_id_buf,
+                    cancel_token,
+                    emit,
+                    &id,
+                    &mut failures,
                 )?;
+                failures.into_result()
             } else {
                 download_single_file(
-                    &sftp,
+                    sftp,
                     &remote_path_buf,
                     local_path_obj,
-                    &cancel_token,
-                    &app_handle,
-                    &event_name,
-                    &transfer_id_buf,
-                    &file_name,
-                )?;
+                    cancel_token,
+                    emit,
+                    &id,
+                    &extract_filename(&remote_path_buf),
+                )
             }
-
-            // Emit completion
-            let _ = app_handle.emit(
-                &event_name,
-                TransferProgress {
-                    transfer_id: transfer_id_buf.clone(),
-                    file_name: file_name.clone(),
-                    bytes_transferred: 0,
-                    total_bytes: 0,
-                    percentage: 100.0,
-                    status: TransferStatus::Completed,
-                    error: None,
-                },
-            );
-
-            Ok(())
-        };
-
-        if let Err(err_msg) = run_transfer() {
-            let _ = app_handle.emit(
-                &event_name,
-                TransferProgress {
-                    transfer_id: transfer_id_buf.clone(),
-                    file_name: remote_path_buf,
-                    bytes_transferred: 0,
-                    total_bytes: 0,
-                    percentage: 0.0,
-                    status: TransferStatus::Failed,
-                    error: Some(err_msg),
-                },
-            );
-        }
-
-        manager_clone.remove_transfer(&transfer_id_buf);
-    });
-
-    Ok(())
+        },
+    )
 }
 
 /// Direct-to-Disk SFTP Upload (Zero Binary in JavaScript)
-pub fn upload_sftp_file(
-    app: AppHandle,
+pub fn upload_sftp_file<R: Runtime>(
+    app: AppHandle<R>,
     manager: &SessionManager,
     session_id: &str,
     local_path: &str,
@@ -605,91 +675,44 @@ pub fn upload_sftp_file(
     transfer_id: &str,
 ) -> Result<(), String> {
     let validated_local = local_fs::validate_local_path(local_path, PathAccessMode::Read)?;
-    let session = manager
-        .get_session(session_id)
-        .ok_or_else(|| format!("Session {} not found", session_id))?;
-
-    let cancel_token = manager.register_transfer(transfer_id.to_string());
-    let session_clone = session.clone();
     let local_path_buf = validated_local.to_string_lossy().to_string();
     let remote_path_buf = remote_path.replace('\\', "/");
-    let transfer_id_buf = transfer_id.to_string();
-    let app_handle = app.clone();
-    let manager_clone = manager.clone();
+    let id = transfer_id.to_string();
 
-    thread::spawn(move || {
-        let event_name = format!("transfer:progress:{}", transfer_id_buf);
-        let file_name = extract_filename(&local_path_buf);
-
-        let run_transfer = || -> Result<(), String> {
-            let sftp_arc = session_clone
-                .sftp
-                .as_ref()
-                .ok_or_else(|| "SFTP subsystem not initialized".to_string())?;
-            let sftp = sftp_arc.lock();
-
-            let local_clean = local_path_buf.trim_start_matches(r"\\?\");
-            let local_path_obj = Path::new(local_clean);
+    spawn_transfer(
+        app,
+        manager,
+        session_id,
+        transfer_id,
+        local_path_buf.clone(),
+        move |sftp, cancel_token, emit| {
+            let local_path_obj = Path::new(local_path_buf.trim_start_matches(r"\\?\"));
 
             if local_path_obj.is_dir() {
+                let mut failures = Failures::default();
                 upload_dir_recursive(
-                    &sftp,
+                    sftp,
                     local_path_obj,
                     &remote_path_buf,
-                    &cancel_token,
-                    &app_handle,
-                    &event_name,
-                    &transfer_id_buf,
+                    cancel_token,
+                    emit,
+                    &id,
+                    &mut failures,
                 )?;
+                failures.into_result()
             } else {
                 upload_single_file(
-                    &sftp,
+                    sftp,
                     local_path_obj,
                     &remote_path_buf,
-                    &cancel_token,
-                    &app_handle,
-                    &event_name,
-                    &transfer_id_buf,
-                    &file_name,
-                )?;
+                    cancel_token,
+                    emit,
+                    &id,
+                    &extract_filename(&local_path_buf),
+                )
             }
-
-            // Emit completion
-            let _ = app_handle.emit(
-                &event_name,
-                TransferProgress {
-                    transfer_id: transfer_id_buf.clone(),
-                    file_name: file_name.clone(),
-                    bytes_transferred: 0,
-                    total_bytes: 0,
-                    percentage: 100.0,
-                    status: TransferStatus::Completed,
-                    error: None,
-                },
-            );
-
-            Ok(())
-        };
-
-        if let Err(err_msg) = run_transfer() {
-            let _ = app_handle.emit(
-                &event_name,
-                TransferProgress {
-                    transfer_id: transfer_id_buf.clone(),
-                    file_name: local_path_buf,
-                    bytes_transferred: 0,
-                    total_bytes: 0,
-                    percentage: 0.0,
-                    status: TransferStatus::Failed,
-                    error: Some(err_msg),
-                },
-            );
-        }
-
-        manager_clone.remove_transfer(&transfer_id_buf);
-    });
-
-    Ok(())
+        },
+    )
 }
 
 fn remove_remote_dir_recursive(sftp: &ssh2::Sftp, remote_dir: &str) -> Result<(), String> {
@@ -707,7 +730,16 @@ fn remove_remote_dir_recursive(sftp: &ssh2::Sftp, remote_dir: &str) -> Result<()
             continue;
         }
 
-        let child_str = child_path.to_string_lossy().replace('\\', "/");
+        // On Windows a backslash inside a remote name would become a separator below and
+        // delete something else.
+        let raw = child_path.to_string_lossy();
+        let raw_name = raw.strip_prefix(remote_dir).unwrap_or(&name);
+        let raw_name = raw_name.strip_prefix(['/', '\\']).unwrap_or(raw_name);
+        if cfg!(windows) && raw_name.contains('\\') {
+            return Err(format!("Cannot safely delete '{}': name contains a backslash", raw));
+        }
+
+        let child_str = raw.replace('\\', "/");
         if stat.is_dir() {
             remove_remote_dir_recursive(sftp, &child_str)?;
         } else {
@@ -744,6 +776,9 @@ pub fn stat_sftp_path(
             modified: stat.mtime,
             is_dir: stat.is_dir(),
         }),
+        Err(e) if matches!(e.code(), ErrorCode::Session(_)) => {
+            Err(format!("Failed to stat remote path '{}': {}", clean, e))
+        }
         Err(_) => Ok(FileStatInfo {
             exists: false,
             size: 0,
@@ -832,9 +867,17 @@ pub fn touch_sftp(
     let sftp = sftp_arc.lock();
 
     let clean = path.replace('\\', "/");
+    let target = Path::new(&clean);
+    // EXCLUSIVE: "new file" must never truncate an existing one.
     let _file = sftp
-        .create(Path::new(&clean))
-        .map_err(|e| format!("Failed to create remote file '{}': {}", clean, e))?;
+        .open_mode(target, OpenFlags::WRITE | OpenFlags::EXCLUSIVE, 0o644, OpenType::File)
+        .map_err(|e| {
+            if sftp.lstat(target).is_ok() {
+                format!("File already exists: '{}'", clean)
+            } else {
+                format!("Failed to create remote file '{}': {}", clean, e)
+            }
+        })?;
     Ok(())
 }
 
@@ -930,6 +973,15 @@ pub fn write_sftp_text_file(
     path: &str,
     content: &str,
 ) -> Result<(), String> {
+    write_sftp_file(manager, session_id, path, content.as_bytes())
+}
+
+fn write_sftp_file(
+    manager: &SessionManager,
+    session_id: &str,
+    path: &str,
+    content: &[u8],
+) -> Result<(), String> {
     let session = manager
         .get_session(session_id)
         .ok_or_else(|| format!("Session {} not found", session_id))?;
@@ -945,15 +997,112 @@ pub fn write_sftp_text_file(
         .map_err(|e| format!("Failed to open remote file for writing '{}': {}", clean, e))?;
 
     remote_file
-        .write_all(content.as_bytes())
+        .write_all(content)
         .map_err(|e| format!("Failed to write to remote file '{}': {}", clean, e))?;
 
+    Ok(())
+}
+
+const WATCH_INTERVAL: Duration = Duration::from_millis(800);
+const WATCH_RETRY: Duration = Duration::from_secs(5);
+/// How long a watcher outlives a missing session, so a reconnect does not drop it.
+const WATCH_GRACE: Duration = Duration::from_secs(600);
+
+/// Size and modification time; `None` while the file is missing (editors replace on save).
+fn file_stamp(path: &Path) -> Option<(SystemTime, u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+/// Upload `local_path` (may start with `~`) to `remote_path` whenever it is saved, until the
+/// session stays closed. Returns once the watcher thread is running.
+pub fn watch_remote_file(
+    manager: SessionManager,
+    session_id: String,
+    remote_path: String,
+    local_path: String,
+    on_synced: impl Fn() + Send + 'static,
+) -> Result<(), String> {
+    let path = local_fs::validate_local_path(&local_path, PathAccessMode::Read)?;
+    let key = (session_id.clone(), path.to_string_lossy().to_string());
+    let watcher = manager.claim_watcher(&key);
+    let mut synced = file_stamp(&path);
+
+    thread::spawn(move || {
+        let mut last_seen_session = Instant::now();
+        // The changed stamp and for how many polls it has stayed the same.
+        let mut pending: Option<((SystemTime, u64), u32)> = None;
+        let mut retry_after = Instant::now();
+        loop {
+            thread::sleep(WATCH_INTERVAL);
+            if !manager.owns_watcher(&key, watcher) {
+                break;
+            }
+            if manager.get_session(&session_id).is_none() {
+                if last_seen_session.elapsed() > WATCH_GRACE {
+                    break;
+                }
+                continue;
+            }
+            last_seen_session = Instant::now();
+
+            let current = file_stamp(&path);
+            let Some(current) = current.filter(|c| Some(*c) != synced) else {
+                pending = None;
+                continue;
+            };
+            let polls = match pending {
+                Some((stamp, polls)) if stamp == current => polls + 1,
+                _ => {
+                    retry_after = Instant::now();
+                    1
+                }
+            };
+            pending = Some((current, polls));
+            // An editor may truncate before writing: wait until the file settles, and longer
+            // before believing it is really empty.
+            let needed = if current.1 == 0 { 4 } else { 2 };
+            if polls < needed || Instant::now() < retry_after {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            if file_stamp(&path) != Some(current) || bytes.len() as u64 != current.1 {
+                continue;
+            }
+            // Only a successful upload marks the edit as done.
+            match write_sftp_file(&manager, &session_id, &remote_path, &bytes) {
+                Ok(()) => {
+                    synced = Some(current);
+                    on_synced();
+                }
+                Err(e) => {
+                    eprintln!("[ShellFerry] auto-sync failed, will retry: {}", e);
+                    retry_after = Instant::now() + WATCH_RETRY;
+                }
+            }
+        }
+        manager.release_watcher(&key, watcher);
+    });
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn directory_failures_are_summarised() {
+        assert!(Failures::default().into_result().is_ok());
+        let mut failures = Failures::default();
+        failures.add("first".into());
+        failures.add("second".into());
+        assert_eq!(
+            failures.into_result().unwrap_err(),
+            "2 item(s) failed. First error: first"
+        );
+    }
 
     #[test]
     fn test_extract_filename_windows() {

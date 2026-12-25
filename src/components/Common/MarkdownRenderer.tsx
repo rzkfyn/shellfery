@@ -28,7 +28,7 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ code, language }) => {
   };
 
   return (
-    <div className="relative group my-3 rounded-lg overflow-hidden border border-white/10 bg-[#0c0c14]">
+    <div className="relative group my-3 rounded-lg overflow-hidden border border-white/10 bg-app">
       <div className="flex items-center justify-between px-3 py-1.5 bg-white/5 border-b border-white/10 text-xs text-gray-400 select-none">
         <span className="font-mono text-gray-400 text-[11px]">{language || 'text'}</span>
         <button

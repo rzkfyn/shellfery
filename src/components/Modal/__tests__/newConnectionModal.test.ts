@@ -24,15 +24,13 @@ describe('NewConnectionModal Responsive 2-Column Layout (#37)', () => {
     const html = renderToStaticMarkup(React.createElement(NewConnectionModal, defaultProps));
     expect(html).toBeTruthy();
 
-    // Modal card container must use max-w-3xl, flex-col, max-h-[85vh], role="dialog"
-    const cardMatch = html.match(/<div class="([^"]*max-w-3xl[^"]*)"[^>]*role="dialog"/);
-    expect(cardMatch).not.toBeNull();
-    const cardClasses = cardMatch![1].split(/\s+/);
-
-    expect(cardClasses).toContain('flex');
-    expect(cardClasses).toContain('flex-col');
-    expect(cardClasses).toContain('max-h-[85vh]');
-    expect(cardClasses).toContain('overflow-hidden');
+    // Modal dialog container must use max-w-3xl, role="dialog", aria-modal="true"
+    const dialogMatch = html.match(/<dialog[^>]*role="dialog"[^>]*class="([^"]*max-w-3xl[^"]*)"/);
+    expect(dialogMatch).not.toBeNull();
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('max-h-[min(85vh,calc(100vh-2rem))]');
+    expect(html).toContain('flex-col');
+    expect(html).toContain('overflow-hidden');
   });
 
   it('renders responsive 2-column grid with distinct left and right child columns', () => {
@@ -47,7 +45,7 @@ describe('NewConnectionModal Responsive 2-Column Layout (#37)', () => {
     expect(gridContent).toMatch(/<div class="space-y-3.5">[\s\S]*?Profile Name[\s\S]*?Host \/ IP Target[\s\S]*?Authentication Method/);
 
     // Right column contains Bookmarks and Quick Commands
-    expect(gridContent).toMatch(/<div class="space-y-4">[\s\S]*?SFTP Directory Bookmarks[\s\S]*?Quick Commands/);
+    expect(gridContent).toMatch(/<div class="space-y-4">[\s\S]*?SFTP Bookmarks[\s\S]*?Quick Commands/);
   });
 
   it('includes select-text in input fields for selectable text inside modal', () => {
@@ -59,7 +57,7 @@ describe('NewConnectionModal Responsive 2-Column Layout (#37)', () => {
     const html = renderToStaticMarkup(React.createElement(NewConnectionModal, defaultProps));
 
     // Header pinned
-    const headerMatch = html.match(/<div class="([^"]*border-b[^"]*)"[^>]*><div><h3[^>]*>New Connection Profile/);
+    const headerMatch = html.match(/<div class="([^"]*border-b[^"]*)"[^>]*><h3[^>]*>New Connection Profile/);
     expect(headerMatch).not.toBeNull();
     expect(headerMatch![1].split(/\s+/)).toContain('shrink-0');
 
@@ -88,7 +86,7 @@ describe('NewConnectionModal Responsive 2-Column Layout (#37)', () => {
     const html = renderToStaticMarkup(React.createElement(NewConnectionModal, editProps));
     expect(html).toContain('Edit Connection Profile');
 
-    const cardMatch = html.match(/<div class="([^"]*max-w-3xl[^"]*)"/);
+    const cardMatch = html.match(/<dialog[^>]*class="([^"]*max-w-3xl[^"]*)"/);
     expect(cardMatch).not.toBeNull();
     expect(html).toMatch(/grid-cols-1[^"]*md:grid-cols-2/);
   });
