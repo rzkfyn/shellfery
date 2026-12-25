@@ -52,12 +52,12 @@ fn plain(icon: IconName, text: impl Into<SharedString>, cx: &App) -> Div {
     row(cx)
         .flex()
         .gap_2()
-        .child(widgets::icon(icon, theme::TEXT_MUTED))
+        .child(widgets::icon(icon, theme::current(cx).ui.text_muted))
         .child(div().flex_1().min_w_0().child(text.into()))
 }
 
 fn more(total: usize, cx: &App) -> Option<Div> {
-    (total > ROWS).then(|| row(cx).child(widgets::muted(format!("and {} more", total - ROWS))))
+    (total > ROWS).then(|| row(cx).child(widgets::muted(format!("and {} more", total - ROWS), cx)))
 }
 
 fn evidence(text: &str, cx: &App) -> Div {
@@ -71,25 +71,25 @@ fn evidence(text: &str, cx: &App) -> Div {
         .rounded_md()
         .bg(rgb(theme::current(cx).ui.app))
         .font_family("Consolas")
-        .text_color(rgb(theme::TEXT_DIM))
+        .text_color(rgb(theme::current(cx).ui.text_dim))
         .child(shown)
 }
 
 impl SecurityPanel {
-    fn heading(&self) -> (IconName, u32, String, String) {
+    fn heading(&self, cx: &App) -> (IconName, u32, String, String) {
         let Some(saved) = &self.saved else {
             return (
                 IconName::Shield,
-                theme::TEXT_MUTED,
+                theme::current(cx).ui.text_muted,
                 "Security check".into(),
                 "Looks for signs of intrusion. It only reads; nothing on the server is changed."
                     .into(),
             );
         };
         let (icon, color) = if store::attention(&self.report, &saved.marks) > 0 {
-            (IconName::TriangleAlert, theme::WARNING)
+            (IconName::TriangleAlert, theme::current(cx).ui.warning)
         } else {
-            (IconName::ShieldCheck, theme::ACCENT)
+            (IconName::ShieldCheck, theme::current(cx).ui.accent)
         };
         let took = match (saved.took_secs / 60, saved.took_secs % 60) {
             (0, s) => format!("{s} s"),
@@ -151,7 +151,7 @@ impl SecurityPanel {
                     .on_click(cx.listener(|view, _, window, cx| view.start(window, cx)))
             })
             .when(running.is_some(), |row| row.child(Spinner::new()))
-            .child(widgets::muted(note))
+            .child(widgets::muted(note, cx))
     }
 
     fn login(&self, login: &Login, saved: &Saved, cx: &mut Context<Self>) -> Div {
@@ -181,14 +181,15 @@ impl SecurityPanel {
             };
         let actions = div().flex().items_center().gap_2().map(|d| match mine {
             Some(true) => d
-                .child(widgets::status(theme::SUCCESS, "You"))
+                .child(widgets::status(theme::current(cx).ui.success, "You"))
                 .child(button("undo", "Undo", None)),
             Some(false) => d
-                .child(widgets::status(theme::DANGER, "Not you"))
+                .child(widgets::status(theme::current(cx).ui.danger, "Not you"))
                 .child(button("undo", "Undo", None)),
-            None if login.this_computer => {
-                d.child(widgets::status(theme::SUCCESS, "This computer"))
-            }
+            None if login.this_computer => d.child(widgets::status(
+                theme::current(cx).ui.success,
+                "This computer",
+            )),
             None => d
                 .child(button("me", "This was me", Some(true)))
                 .child(button("not-me", "Not me", Some(false))),
@@ -208,12 +209,12 @@ impl SecurityPanel {
                             .flex_1()
                             .min_w_0()
                             .child(div().font_family("Consolas").child(login.ip.clone()))
-                            .child(widgets::muted(detail)),
+                            .child(widgets::muted(detail, cx)),
                     )
                     .child(actions),
             )
             .when(mine == Some(false), |d| {
-                d.child(widgets::error_box(KEY_LEAKED))
+                d.child(widgets::error_box(KEY_LEAKED, cx))
             })
     }
 
@@ -246,7 +247,7 @@ impl SecurityPanel {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(finding.title.clone()),
                     )
-                    .child(widgets::muted(finding.summary.clone())),
+                    .child(widgets::muted(finding.summary.clone(), cx)),
             )
             .child(widgets::icon(
                 if open {
@@ -254,7 +255,7 @@ impl SecurityPanel {
                 } else {
                     IconName::ChevronRight
                 },
-                theme::TEXT_MUTED,
+                theme::current(cx).ui.text_muted,
             ))
             .on_click(cx.listener(move |view, _, _, cx| view.toggle(&toggled, cx)));
         let body = open.then(|| {
@@ -319,9 +320,9 @@ impl SecurityPanel {
         let mut fixes = list(cx);
         for (i, finding) in report.fixes.iter().take(ROWS).enumerate() {
             let color = if finding.intrusion {
-                theme::DANGER
+                theme::current(cx).ui.danger
             } else {
-                theme::WARNING
+                theme::current(cx).ui.warning
             };
             fixes = fixes.child(self.expandable(
                 format!("fix-{i}"),
@@ -378,7 +379,7 @@ impl SecurityPanel {
             info = info.child(self.expandable(
                 format!("info-{i}"),
                 IconName::Info,
-                theme::TEXT_MUTED,
+                theme::current(cx).ui.text_muted,
                 finding,
                 cx,
             ));
@@ -421,9 +422,9 @@ impl Render for SecurityPanel {
             .bg(rgb(surface))
             .p_5();
         if self.target.is_none() {
-            return page.child(widgets::muted("Connect to a server to check it."));
+            return page.child(widgets::muted("Connect to a server to check it.", cx));
         }
-        let (icon, color, verdict, subtitle) = self.heading();
+        let (icon, color, verdict, subtitle) = self.heading(cx);
         page.child(
             div()
                 .flex()
@@ -440,11 +441,11 @@ impl Render for SecurityPanel {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(verdict),
                         )
-                        .child(widgets::muted(subtitle)),
+                        .child(widgets::muted(subtitle, cx)),
                 ),
         )
         .child(self.controls(cx))
-        .children(self.error.clone().map(|e| widgets::error_box(e).mt_3()))
+        .children(self.error.clone().map(|e| widgets::error_box(e, cx).mt_3()))
         .map(|page| match &self.saved {
             _ if self.loading => page.child(
                 div()
@@ -458,11 +459,10 @@ impl Render for SecurityPanel {
                 let results = self.results(saved, cx);
                 page.child(results)
             }
-            None => page.child(
-                div()
-                    .mt_6()
-                    .child(widgets::muted("No check has been run on this server yet.")),
-            ),
+            None => page.child(div().mt_6().child(widgets::muted(
+                "No check has been run on this server yet.",
+                cx,
+            ))),
         })
     }
 }

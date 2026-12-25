@@ -2,13 +2,14 @@
 //! newer folder or another host's.
 
 use gpui_kit::*;
-use shellferry_core::{local_fs, sftp, ssh};
+use shellferry_core::{local_fs, sftp};
 
 use super::pane::{Load, PAGE};
 use super::{paths, FilesPane, Side};
-use crate::common::{jobs, settings, state};
+use crate::common::{jobs, state};
 
 impl FilesPane {
+    /// Returns the request number, 0 if nothing was asked.
     pub(super) fn load(
         &mut self,
         side: Side,
@@ -16,10 +17,10 @@ impl FilesPane {
         load: Load,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> u64 {
         let session = self.session.clone().unwrap_or_default();
         if side == Side::Remote && session.is_empty() {
-            return;
+            return 0;
         }
         let pane = self.pane_mut(side);
         let offset = if load == Load::More {
@@ -48,6 +49,13 @@ impl FilesPane {
                 if !this.pane_mut(side).finish(request, load, result) {
                     return;
                 }
+                if side == Side::Remote && this.followed == Some(request) {
+                    // The shell is already there, under this name or the link it used.
+                    if let Some(session) = this.session.clone() {
+                        let path = this.pane(side).path.clone();
+                        this.synced_path.insert(session, path);
+                    }
+                }
                 let pane = this.pane(side);
                 if pane.error.is_none() && pane.path != before {
                     this.entered(side, window, cx);
@@ -55,6 +63,7 @@ impl FilesPane {
                 cx.notify();
             },
         );
+        request
     }
 
     /// A different folder is now shown.
@@ -72,21 +81,6 @@ impl FilesPane {
             }
             self.auto_cd(cx);
         }
-    }
-
-    pub(super) fn auto_cd(&mut self, cx: &mut Context<Self>) {
-        let path = self.pane(Side::Remote).path.clone();
-        let Some(session) = &self.session else { return };
-        let listed = self.remote_paths.get(session) == Some(&path);
-        if !settings::get(cx).sftp_sync_to_terminal || !listed || self.synced_path == path {
-            return;
-        }
-        let _ = ssh::write_ssh(
-            &state::core(cx).sessions,
-            session,
-            paths::cd_command(&path).as_bytes(),
-        );
-        self.synced_path = path;
     }
 
     pub(super) fn show_path(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) {

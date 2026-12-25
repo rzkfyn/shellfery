@@ -21,6 +21,7 @@ mod queue;
 mod rows;
 mod select;
 mod strip;
+mod sync;
 mod transfers;
 mod tree;
 mod view;
@@ -116,16 +117,24 @@ pub struct FilesPane {
     remote_paths: HashMap<String, String>,
     /// The remote pane must be listed again (new host, or the connection was away).
     stale: bool,
-    /// Last folder sent to a terminal.
-    synced_path: String,
+    /// The folder each session's shell was last sent to, or came from.
+    synced_path: HashMap<String, String>,
+    guard: sync::SyncGuard,
+    /// The shell folder of each session already looked at.
+    seen_cwd: HashMap<String, String>,
+    /// The listing asked for because the shell moved.
+    followed: Option<u64>,
     bookmarks_open: bool,
     /// Pointer and column width when a column resize began.
     column_start: (Pixels, f32),
     /// The drag now running in the OS.
+    #[cfg(any(windows, target_os = "macos"))]
     outbound: Option<drag_out::Outbound>,
     /// The label of the last row drag; it dies with that drag.
+    #[cfg(any(windows, target_os = "macos"))]
     drag_label: Option<WeakEntity<dnd::DragFiles>>,
     /// Remote files are being downloaded to drag them out.
+    #[cfg(any(windows, target_os = "macos"))]
     fetching_drag: bool,
     /// Sessions whose externally edited files were just uploaded.
     uploaded: Bus<String>,
@@ -139,7 +148,7 @@ impl FilesPane {
                 &tree,
                 window,
                 move |this, _, path: &tree::Open, window, cx| {
-                    this.load(side, path.0.clone(), Load::Navigate, window, cx)
+                    this.load(side, path.0.clone(), Load::Navigate, window, cx);
                 },
             )
             .detach();
@@ -179,11 +188,17 @@ impl FilesPane {
             session: None,
             remote_paths: HashMap::new(),
             stale: true,
-            synced_path: String::new(),
+            synced_path: HashMap::new(),
+            guard: Default::default(),
+            seen_cwd: HashMap::new(),
+            followed: None,
             bookmarks_open: false,
             column_start: (px(0.), 0.),
+            #[cfg(any(windows, target_os = "macos"))]
             outbound: None,
+            #[cfg(any(windows, target_os = "macos"))]
             drag_label: None,
+            #[cfg(any(windows, target_os = "macos"))]
             fetching_drag: false,
             uploaded,
         };
@@ -344,6 +359,9 @@ impl FilesPane {
             }
             Some((_, status)) if status != Status::Connected => self.stale = true,
             _ => {}
+        }
+        if shown {
+            self.follow_cwd(window, cx);
         }
     }
 }

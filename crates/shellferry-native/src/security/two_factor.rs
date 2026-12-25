@@ -338,7 +338,7 @@ impl TwoFactor {
             .flex()
             .flex_col()
             .gap_3()
-            .child(widgets::status(theme::SUCCESS, "2FA Activated Successfully!"))
+            .child(widgets::status(theme::current(cx).ui.success, "2FA Activated Successfully!"))
             .child("Save these one-time recovery backup codes in a safe place. You can use them to unlock ShellFerry if you lose your phone:")
             .child(widgets::codes_grid(codes, cx))
             .child(
@@ -369,8 +369,8 @@ impl TwoFactor {
             .gap_3()
             .child(widgets::warning_box(format!(
                 "Recovery codes were cleared. 2FA was disabled, so your backup recovery codes have been removed. Because {BIOMETRIC_NAME} / Passkey lock is still enabled, generate new emergency recovery codes so you don't get locked out if biometrics reset."
-            )))
-            .children(self.error.clone().map(widgets::error_box))
+            ), cx))
+            .children(self.error.clone().map(|e| widgets::error_box(e, cx)))
             .child(
                 div()
                     .flex()
@@ -463,7 +463,7 @@ impl TwoFactor {
                 .flex_1()
                 .min_w_0()
                 .child(title)
-                .child(widgets::muted(note))
+                .child(widgets::muted(note, cx))
         };
 
         div()
@@ -481,15 +481,15 @@ impl TwoFactor {
                             row()
                                 .child(widgets::icon(
                                     IconName::FingerprintPattern,
-                                    theme::TEXT_MUTED,
+                                    theme::current(cx).ui.text_muted,
                                 ))
                                 .child(text(
                                     format!("{BIOMETRIC_NAME} / Passkey"),
                                     "Unlock using biometric authentication alongside 2FA",
                                 ))
-                                .children(
-                                    enabled.then(|| widgets::status(theme::SUCCESS, "Active")),
-                                )
+                                .children(enabled.then(|| {
+                                    widgets::status(theme::current(cx).ui.success, "Active")
+                                }))
                                 .child(
                                     Button::new("biometric-toggle")
                                         .small()
@@ -509,15 +509,18 @@ impl TwoFactor {
                     .when(enabled, |card| {
                         card.child(
                             row()
-                                .child(widgets::icon(IconName::KeyRound, theme::TEXT_MUTED))
+                                .child(widgets::icon(
+                                    IconName::KeyRound,
+                                    theme::current(cx).ui.text_muted,
+                                ))
                                 .child(text(
                                     "Emergency Recovery Kit".into(),
                                     "Backup codes in case biometrics or device reset",
                                 ))
                                 .child(if has_codes {
-                                    widgets::status(theme::SUCCESS, "Configured")
+                                    widgets::status(theme::current(cx).ui.success, "Configured")
                                 } else {
-                                    widgets::status(theme::WARNING, "Missing")
+                                    widgets::status(theme::current(cx).ui.warning, "Missing")
                                 })
                                 .child(
                                     Button::new("codes-generate")
@@ -565,7 +568,7 @@ impl TwoFactor {
                                                             "Custom idle timeout in minutes",
                                                         ),
                                                 )
-                                                .child(widgets::muted("min (1–1440)")),
+                                                .child(widgets::muted("min (1–1440)", cx)),
                                         )
                                     }),
                             ),
@@ -595,7 +598,7 @@ impl TwoFactor {
                             ),
                     ),
             )
-            .children(self.error.clone().map(widgets::error_box))
+            .children(self.error.clone().map(|e| widgets::error_box(e, cx)))
     }
 
     fn setup_page(&self, cx: &mut Context<Self>) -> Div {
@@ -621,7 +624,7 @@ impl TwoFactor {
                         .items_center()
                         .gap_2()
                         .child(qr_code(*width, dark.clone()))
-                        .child(widgets::muted("Scan with Authenticator app camera")),
+                        .child(widgets::muted("Scan with Authenticator app camera", cx)),
                 );
             }
             let secret = setup.secret.clone();
@@ -632,7 +635,7 @@ impl TwoFactor {
                             .flex()
                             .justify_between()
                             .items_center()
-                            .child(widgets::muted("Secret Key:"))
+                            .child(widgets::muted("Secret Key:", cx))
                             .child(
                                 Button::new("copy-secret")
                                     .ghost()
@@ -653,7 +656,7 @@ impl TwoFactor {
         }
         page.child("Enter 6-digit code from app to verify:")
             .child(Input::new(&self.verify).aria_label("6-digit code from your authenticator app"))
-            .children(self.error.clone().map(widgets::error_box))
+            .children(self.error.clone().map(|e| widgets::error_box(e, cx)))
             .child(
                 div()
                     .flex()
@@ -703,7 +706,7 @@ impl Render for TwoFactor {
         };
         let header = widgets::header(
             "App Security & 2FA",
-            widgets::muted(subtitle),
+            widgets::muted(subtitle, cx),
             self.codes.is_none(),
             cx,
         );

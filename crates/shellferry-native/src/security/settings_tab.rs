@@ -57,14 +57,14 @@ impl Render for SecuritySettings {
                         .flex_1()
                         .min_w_0()
                         .child(div().flex().gap_2().child(title).child(state))
-                        .child(widgets::muted(note)),
+                        .child(widgets::muted(note, cx)),
                 )
         };
         let on_off = |on: bool, label: &'static str, off: &'static str| {
             if on {
-                widgets::status(theme::SUCCESS, label)
+                widgets::status(theme::current(cx).ui.success, label)
             } else {
-                widgets::muted(off).text_size(px(11.))
+                widgets::muted(off, cx).text_size(px(11.))
             }
         };
 

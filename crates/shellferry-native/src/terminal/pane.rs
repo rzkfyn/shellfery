@@ -1,10 +1,11 @@
 //! The terminal view: state, the grid element and the context menu.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::index::Point as GridPoint;
 use alacritty_terminal::term::TermMode;
-use alacritty_terminal::vte::ansi::CursorShape;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -16,11 +17,11 @@ use super::input::{
     self, BackTab, ClearBuffer, Copy, FindText, Paste, ResetTerminal, SelectAll, Tab,
 };
 use super::links::Link;
-use super::paint::{self, Frame, Metrics, RowCache};
-use super::screen;
+use super::paint::{Metrics, RowCache};
+use super::scrollbar;
 use super::sessions::{self, Shared, Terminals};
 use crate::common::events::{self, AppEvent};
-use crate::common::settings::{self, ViewMode};
+use crate::common::settings::ViewMode;
 use crate::common::state::{self, Panel};
 use crate::common::theme;
 
@@ -45,16 +46,18 @@ pub struct TerminalPane {
     pub link: Option<Link>,
     pub last_paste: Option<(String, Instant)>,
     pub scroll_rest: f32,
+    /// Height of the grid as last laid out, for the scrollbar.
+    pub(super) height: Rc<Cell<Pixels>>,
     /// In the invisible half of the cursor blink.
     pub blink_off: bool,
-    blinking: bool,
-    cache: RowCache,
+    pub(super) blinking: bool,
+    pub(super) cache: RowCache,
     /// (CSS font list, installed family picked from it)
-    family: (String, String),
+    pub(super) family: (String, String),
     shown: Option<(String, ViewMode, bool)>,
     refocus: bool,
     resize: Option<Task<()>>,
-    sync_flush: Option<Task<()>>,
+    pub(super) sync_flush: Option<Task<()>>,
 }
 
 impl TerminalPane {
@@ -81,6 +84,15 @@ impl TerminalPane {
         .detach();
         cx.observe(&state::entity(cx), |this, _, cx| this.on_state(cx))
             .detach();
+
+        // Ctrl+F and the zoom keys work anywhere in the window, as in the web app.
+        let handle = window.window_handle();
+        cx.observe_keystrokes(move |this, event, window, cx| {
+            if window.window_handle() == handle {
+                this.window_shortcut(event, window, cx);
+            }
+        })
+        .detach();
 
         cx.on_focus(&focus, window, |this, _, cx| this.report_focus(true, cx))
             .detach();
@@ -126,6 +138,7 @@ impl TerminalPane {
             link: None,
             last_paste: None,
             scroll_rest: 0.,
+            height: Rc::default(),
             blink_off: false,
             blinking: false,
             cache: RowCache::default(),
@@ -149,8 +162,7 @@ impl TerminalPane {
         if shown != self.shown {
             // Another tab or view: hand it the keyboard and forget the old one's state.
             if shown.as_ref().map(|s| &s.0) != self.shown.as_ref().map(|s| &s.0) {
-                self.find.open = false;
-                self.find.matches = Default::default();
+                self.find.reset();
                 self.commands.close();
                 self.link = None;
                 self.keyboard_selection = None;
@@ -187,120 +199,11 @@ impl TerminalPane {
     }
 
     /// Sends the size once it has stopped changing.
-    fn schedule_resize(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn schedule_resize(&mut self, cx: &mut Context<Self>) {
         self.resize = Some(cx.spawn(async move |_, cx| {
             cx.background_executor().timer(RESIZE_DELAY).await;
             cx.update(sessions::sync);
         }));
-    }
-
-    /// Lays the grid out in `bounds` and shapes what changed.
-    fn prepare(
-        &mut self,
-        bounds: Bounds<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Frame> {
-        let settings = settings::get(cx);
-        let preset = theme::current(cx);
-        if self.family.0 != settings.font_family {
-            let installed = window.text_system().all_font_names();
-            self.family = (
-                settings.font_family.clone(),
-                paint::pick_family(&settings.font_family, &installed),
-            );
-        }
-        let metrics = Metrics::new(
-            &self.family.1,
-            settings.font_size,
-            settings.line_height,
-            window,
-        );
-        let options = sessions::options(settings);
-        sessions::set_theme(preset.id);
-        self.bounds = bounds;
-        self.metrics = Some(metrics.clone());
-
-        // Before reading the grid, so output arriving from here on asks for another frame.
-        if let Some(id) = &state::read(cx).active {
-            events::output_drawn(id, cx);
-        }
-        let emulator = self.emulator(cx)?;
-        let focused = self.focus.is_focused(window) && window.is_window_active();
-        let (cols, rows) = paint::grid_size(bounds.size, &metrics);
-        let (mut snap, resized, deadline) = {
-            let mut emulator = emulator.lock();
-            emulator.set_options(options);
-            let resized = emulator.resize(super::emulator::GridSize { cols, rows });
-            emulator.flush_stale_sync();
-            self.blinking = emulator.term.cursor_style().blinking;
-            let matches = self.find.open.then_some(&self.find.matches);
-            let snap = screen::snapshot(
-                &emulator.term,
-                &preset.terminal,
-                matches,
-                self.link.as_ref(),
-            );
-            (snap, resized, emulator.sync_deadline())
-        };
-        if resized {
-            self.schedule_resize(cx);
-        }
-        // A held-back update sends no further event, so come back for it.
-        self.sync_flush = deadline.map(|at| {
-            cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(at.saturating_duration_since(Instant::now()))
-                    .await;
-                let _ = this.update(cx, |_, cx| cx.notify());
-            })
-        });
-
-        self.caret = snap.caret;
-        if let Some(cursor) = &mut snap.cursor {
-            if !focused {
-                cursor.shape = CursorShape::HollowBlock;
-            }
-        }
-        if self.blink_off && focused {
-            snap.cursor = None;
-        }
-        let cursor_text = snap
-            .cursor
-            .filter(|c| c.shape == CursorShape::Block)
-            .and_then(|c| {
-                let segment = snap.rows.get(c.row)?.iter().find(|s| {
-                    s.col <= c.col && c.col < s.col + s.text.chars().count().max(c.width)
-                })?;
-                let text = if segment.grid {
-                    segment.text.chars().nth(c.col - segment.col)?.to_string()
-                } else {
-                    segment.text.clone()
-                };
-                let mut style = segment.style;
-                style.fg = preset.terminal.background;
-                Some(metrics.shape(text, style, segment.grid, window))
-            });
-        let marked = (!self.marked.is_empty()).then(|| {
-            let style = screen::Style::underlined(preset.terminal.foreground);
-            let text = self.marked.replace('\n', " ");
-            (
-                metrics.shape(text, style, false, window),
-                preset.terminal.background,
-            )
-        });
-        Some(Frame {
-            rows: self.cache.shape(snap.rows, &metrics, window),
-            backgrounds: snap.backgrounds,
-            underlines: snap.underlines,
-            cursor: snap.cursor,
-            cursor_colour: preset.terminal.cursor,
-            foreground: preset.terminal.foreground,
-            cursor_text,
-            marked,
-            caret: snap.caret,
-            metrics,
-        })
     }
 
     fn grid(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -331,7 +234,10 @@ impl TerminalPane {
         let screen = div()
             .id("terminal-screen")
             .size_full()
-            .p_1()
+            .py_1()
+            .pl_1()
+            // The scrollbar's lane.
+            .pr(scrollbar::WIDTH)
             .bg(rgb(theme::current(cx).terminal.background))
             .map(|d| {
                 if self.link.is_some() {
@@ -389,6 +295,15 @@ impl TerminalPane {
             .w_full()
             .overflow_hidden()
             .child(screen)
+            .children(
+                self.metrics
+                    .as_ref()
+                    .zip(self.emulator(cx).filter(scrollbar::needed))
+                    .map(|(metrics, emulator)| {
+                        let colour = theme::current(cx).terminal.foreground;
+                        scrollbar::scrollbar(emulator, metrics.line, self.height.clone(), colour)
+                    }),
+            )
             .when(self.find.open, |d| d.child(self.find_bar(cx)))
     }
 }
@@ -408,7 +323,7 @@ impl Render for TerminalPane {
                 .child("No Active Terminal Session")
                 .child(
                     div()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::current(cx).ui.text_muted))
                         .child("Connect to an SSH host to open an interactive PTY shell."),
                 );
         }

@@ -10,8 +10,9 @@ use gpui_kit::*;
 use super::rows::{self, UNCATEGORIZED};
 use super::Dashboard;
 use crate::common::{connections, settings};
+use crate::security;
 use crate::shell::widgets::{self, icon};
-use crate::shell::{connection_form, import_export, open_security, settings_dialog};
+use crate::shell::{connection_form, import_export, settings_dialog};
 
 impl Dashboard {
     pub(super) fn top(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -52,12 +53,54 @@ impl Dashboard {
                     .icon(icon(glyph))
                     .label(label)
                     .tooltip(tip)
-                    .on_click(|_, _, cx| open_security(cx))
+                    .on_click(|_, window, cx| security::open_vault(window, cx))
             };
         let vault_dot = if status.is_unlocked {
             ui.success
         } else {
             ui.warning
+        };
+        let (passkey_on, passkey_available, totp_on) = security::read(cx)
+            .map_or((false, false, false), |s| {
+                (s.biometric_enabled, s.biometric_available, s.totp.enabled)
+            });
+        // As in React: a dot when on, "Off" otherwise.
+        let toggle = |id: &'static str,
+                      glyph: IconName,
+                      label: &'static str,
+                      on: bool,
+                      tip: SharedString| {
+            Button::new(id)
+                .ghost()
+                .small()
+                .icon(icon(glyph).text_color(rgb(if on { ui.text_dim } else { ui.text_muted })))
+                .label(label)
+                .tooltip(tip)
+                .map(|b| {
+                    if on {
+                        b.child(div().size_1p5().rounded_full().bg(rgb(ui.success)))
+                    } else {
+                        b.child(widgets::muted(cx).child("Off"))
+                    }
+                })
+        };
+        let passkey_tip = if passkey_on {
+            format!(
+                "{} / Passkey is active (Click to disable)",
+                security::BIOMETRIC_NAME
+            )
+        } else if passkey_available {
+            format!("Enable {} / Passkey", security::BIOMETRIC_NAME)
+        } else {
+            format!(
+                "Passkey not configured in OS ({})",
+                security::BIOMETRIC_NAME
+            )
+        };
+        let totp_tip = if totp_on {
+            "2FA App Lock is active (Click to manage)"
+        } else {
+            "Enable 2FA App Lock"
         };
         let security = div()
             .flex()
@@ -67,18 +110,26 @@ impl Dashboard {
             .bg(rgb(ui.surface))
             .border_1()
             .border_color(rgb(ui.line))
-            .child(segment(
-                "passkey",
-                IconName::FingerprintPattern,
-                "Passkey",
-                "Passkey (open Security)",
-            ))
-            .child(segment(
-                "totp",
-                IconName::Smartphone,
-                "2FA",
-                "2FA App Lock (open Security)",
-            ))
+            .child(
+                toggle(
+                    "passkey",
+                    IconName::FingerprintPattern,
+                    "Passkey",
+                    passkey_on,
+                    passkey_tip.into(),
+                )
+                .on_click(|_, window, cx| security::toggle_passkey(window, cx)),
+            )
+            .child(
+                toggle(
+                    "totp",
+                    IconName::Smartphone,
+                    "2FA",
+                    totp_on,
+                    totp_tip.into(),
+                )
+                .on_click(|_, window, cx| security::open_two_factor(window, cx, None)),
+            )
             .child(
                 div()
                     .flex()
@@ -174,7 +225,7 @@ impl Dashboard {
                             })
                             .on_click(move |_, window, cx| {
                                 if locked {
-                                    open_security(cx);
+                                    security::open_vault(window, cx);
                                 } else {
                                     import_export::open(window, cx);
                                 }
@@ -234,7 +285,7 @@ impl Dashboard {
                             widgets::button("set-master")
                                 .h(px(26.))
                                 .label("Set Master Password")
-                                .on_click(|_, _, cx| open_security(cx)),
+                                .on_click(|_, window, cx| security::open_vault(window, cx)),
                         )
                         .child(
                             widgets::icon_button("dismiss-reminder")
@@ -362,7 +413,7 @@ pub(super) fn locked(cx: &App) -> Div {
                 .primary()
                 .icon(icon(IconName::LockOpen))
                 .label("Unlock Vault")
-                .on_click(|_, _, cx| open_security(cx)),
+                .on_click(|_, window, cx| security::open_vault(window, cx)),
         )
 }
 

@@ -116,8 +116,6 @@ pub fn is_locked(cx: &App) -> bool {
 }
 
 /// Whether credentials may be saved: an authenticator or biometric lock is on.
-// For the shell owner's save flows.
-#[allow(dead_code)]
 pub fn is_secured(cx: &App) -> bool {
     read(cx).is_some_and(Security::secured)
 }

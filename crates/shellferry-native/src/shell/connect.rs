@@ -78,6 +78,10 @@ impl ConnectDialog {
 
     /// Replaces a stored secret that was just proven by a connection. Never adds one.
     fn remember(&self, secret: String, cx: &mut App) {
+        // A typed secret reaches the disk only behind an app lock.
+        if !crate::security::is_secured(cx) {
+            return;
+        }
         let Some(mut conn) = connections::read(cx).get(&self.conn.id).cloned() else {
             return;
         };

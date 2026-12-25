@@ -7,13 +7,14 @@ use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Boundary, Column, Point as GridPoint, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::TermMode;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;
 use shellferry_core::ssh;
 
 use super::keys;
 use super::pane::TerminalPane;
-use crate::common::settings;
-use crate::common::state;
+use crate::common::settings::{self, ViewMode};
+use crate::common::state::{self, Panel};
 
 actions!(
     terminal,
@@ -60,7 +61,50 @@ fn zoom(to: impl FnOnce(f32) -> f32, cx: &mut App) {
     }
 }
 
+/// What Ctrl/Cmd with this key does to the font size.
+fn zoom_key(key: &str) -> Option<fn(f32) -> f32> {
+    match key {
+        "=" | "+" => Some(|size| size + 1.),
+        "-" | "_" => Some(|size| size - 1.),
+        "0" => Some(|_| DEFAULT_FONT_SIZE),
+        _ => None,
+    }
+}
+
 impl TerminalPane {
+    /// Ctrl+F and zoom while the terminal is on screen but something else has the keyboard.
+    /// Keys an element or a binding already handled do not get here (the terminal and the file
+    /// panes consume theirs).
+    pub fn window_shortcut(
+        &mut self,
+        event: &KeystrokeEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let m = event.keystroke.modifiers;
+        let typing = event.context_stack.iter().any(|c| c.contains("Input"));
+        let state = state::read(cx);
+        let visible = state.active.is_some()
+            && state.view != ViewMode::Sftp
+            && state.panel != Some(Panel::Security);
+        if event.action.is_some()
+            || !(m.control || m.platform)
+            || m.alt
+            || typing
+            || !visible
+            || window.has_active_dialog(cx)
+            || window.has_active_sheet(cx)
+        {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        if let Some(to) = zoom_key(key) {
+            zoom(to, cx);
+        } else if key == "f" {
+            self.open_find(window, cx);
+        }
+    }
+
     pub fn write(&self, bytes: &[u8], cx: &App) {
         if let Some(id) = &state::read(cx).active {
             // Fails only while there is no connection; the bar already says so.
@@ -172,12 +216,8 @@ impl TerminalPane {
         let arrow = matches!(key, "left" | "right" | "up" | "down");
         if arrow && m.shift && !command && !m.alt {
             self.extend_selection(key, cx);
-        } else if command && !m.alt && matches!(key, "=" | "+") {
-            zoom(|s| s + 1., cx);
-        } else if command && !m.alt && matches!(key, "-" | "_") {
-            zoom(|s| s - 1., cx);
-        } else if command && !m.alt && key == "0" {
-            zoom(|_| DEFAULT_FONT_SIZE, cx);
+        } else if let Some(to) = zoom_key(key).filter(|_| command && !m.alt) {
+            zoom(to, cx);
         } else if command && key == "c" && self.copy(cx) {
         } else if m.shift && key == "insert" {
             self.paste_clipboard(cx);

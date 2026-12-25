@@ -206,7 +206,7 @@ impl Render for FileEditor {
                             .child(
                                 div()
                                     .truncate()
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(ui.text_muted))
                                     .child(format!("({})", self.path)),
                             ),
                     )
@@ -245,8 +245,8 @@ impl Render for FileEditor {
                     div()
                         .px_3()
                         .py_1()
-                        .bg(rgb(0x2a0f17))
-                        .text_color(rgb(0xfda4af))
+                        .bg(rgba((ui.danger << 8) | 0x1f))
+                        .text_color(rgb(ui.danger))
                         .truncate()
                         .child(error),
                 )
@@ -281,7 +281,7 @@ impl Render for FileEditor {
                     .border_color(rgb(ui.line))
                     .font_family("monospace")
                     .text_size(px(11.))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(ui.text_muted))
                     .child(format!(
                         "{} lines | {} characters",
                         self.lines, self.characters
