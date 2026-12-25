@@ -215,12 +215,12 @@ fn rate(bytes: Option<u64>) -> String {
     }
 }
 
-fn pair(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Div {
+fn pair(label: impl Into<SharedString>, value: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .flex()
         .justify_between()
         .gap_2()
-        .child(widgets::muted(label).min_w_0().truncate())
+        .child(widgets::muted(label, cx).min_w_0().truncate())
         .child(div().flex_shrink_0().child(value.into()))
 }
 
@@ -234,22 +234,22 @@ fn titled(title: impl Into<SharedString>, value: impl Into<SharedString>) -> Div
         .child(value.into())
 }
 
-fn bar(part: u64, whole: u64) -> Div {
+fn bar(part: u64, whole: u64, cx: &App) -> Div {
     let share = part as f32 / whole.max(1) as f32;
     div()
         .w_full()
         .h(px(5.))
         .rounded_full()
-        .bg(rgba(0xffffff1a))
+        .bg(rgb(theme::current(cx).ui.line))
         .child(
             div()
                 .h_full()
                 .rounded_full()
                 .w(relative(share.clamp(0., 1.)))
                 .bg(rgb(if share > 0.9 {
-                    theme::DANGER
+                    theme::current(cx).ui.danger
                 } else {
-                    theme::ACCENT
+                    theme::current(cx).ui.accent
                 })),
         )
 }
@@ -258,7 +258,8 @@ fn percent(part: u64, whole: u64) -> String {
     format!("{:.0}%", part as f64 * 100. / whole.max(1) as f64)
 }
 
-fn sparkline(history: Vec<f32>) -> impl IntoElement {
+fn sparkline(history: Vec<f32>, cx: &App) -> impl IntoElement {
+    let line = theme::current(cx).ui.accent;
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
@@ -281,7 +282,7 @@ fn sparkline(history: Vec<f32>) -> impl IntoElement {
                 }
             }
             if let Ok(path) = path.build() {
-                window.paint_path(path, rgb(theme::ACCENT));
+                window.paint_path(path, rgb(line));
             }
         },
     )
@@ -292,7 +293,12 @@ fn sparkline(history: Vec<f32>) -> impl IntoElement {
 impl MonitorPanel {
     fn body(&self, cx: &mut Context<Self>) -> AnyElement {
         let shown = &self.shown;
-        let note = |text: &'static str| div().p_3().child(widgets::muted(text)).into_any_element();
+        let note = |text: &'static str| {
+            div()
+                .p_3()
+                .child(widgets::muted(text, cx))
+                .into_any_element()
+        };
         if shown.unsupported {
             return note("This server is not supported: it has no /proc to read.");
         }
@@ -302,7 +308,7 @@ impl MonitorPanel {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(widgets::error_box(error.clone()))
+                .child(widgets::error_box(error.clone(), cx))
                 .child(
                     Button::new("monitor-retry")
                         .small()
@@ -345,9 +351,14 @@ impl MonitorPanel {
             .overflow_y_scroll()
             .child(
                 section()
-                    .child(pair("System", record.os.clone()))
-                    .children(record.uptime_secs.map(|s| pair("Uptime", uptime(s))))
-                    .children(record.load.as_ref().map(|l| pair("Load", l.join(" / ")))),
+                    .child(pair("System", record.os.clone(), cx))
+                    .children(record.uptime_secs.map(|s| pair("Uptime", uptime(s), cx)))
+                    .children(
+                        record
+                            .load
+                            .as_ref()
+                            .map(|l| pair("Load", l.join(" / "), cx)),
+                    ),
             )
             .child(
                 section()
@@ -357,15 +368,16 @@ impl MonitorPanel {
                             .cpu_percent
                             .map_or("--".into(), |c| format!("{c:.0}%")),
                     ))
-                    .child(sparkline(shown.cpu_history.iter().copied().collect())),
+                    .child(sparkline(shown.cpu_history.iter().copied().collect(), cx)),
             )
             .children(memory.map(|(used, total)| {
                 section()
                     .child(titled("RAM", percent(used, total)))
-                    .child(bar(used, total))
+                    .child(bar(used, total, cx))
                     .child(pair(
                         format!("{} of {} GB", gigabytes(used), gigabytes(total)),
                         swap.map_or(String::new(), |s| format!("swap {} GB", gigabytes(s))),
+                        cx,
                     ))
             }))
             .when(!shown.disks.is_empty(), |body| {
@@ -380,30 +392,34 @@ impl MonitorPanel {
                         .flex_col()
                         .gap_1()
                         .child(titled(title, percent(disk.used_kb, disk.total_kb)))
-                        .child(bar(disk.used_kb, disk.total_kb))
-                        .child(widgets::muted(format!(
-                            "{} of {} GB",
-                            gigabytes(disk.used_kb),
-                            gigabytes(disk.total_kb)
-                        )))
+                        .child(bar(disk.used_kb, disk.total_kb, cx))
+                        .child(widgets::muted(
+                            format!(
+                                "{} of {} GB",
+                                gigabytes(disk.used_kb),
+                                gigabytes(disk.total_kb)
+                            ),
+                            cx,
+                        ))
                 })))
             })
             .child(
                 section()
                     .child(titled("Network", ""))
-                    .child(pair("In", rate(sample.net_in)))
-                    .child(pair("Out", rate(sample.net_out))),
+                    .child(pair("In", rate(sample.net_in), cx))
+                    .child(pair("Out", rate(sample.net_out), cx)),
             )
             .child(
                 section().child(titled("Busiest", "")).children(
                     sample
                         .busiest
                         .iter()
-                        .map(|(name, used)| pair(name.clone(), format!("{used:.1}%"))),
+                        .map(|(name, used)| pair(name.clone(), format!("{used:.1}%"), cx)),
                 ),
             )
             .child(div().p_3().child(widgets::muted(
                 "Monitoring stops when this panel is closed.",
+                cx,
             )))
             .into_any_element()
     }
@@ -427,7 +443,10 @@ impl Render for MonitorPanel {
                     .border_b_1()
                     .border_color(rgb(line))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(widgets::icon(IconName::Activity, theme::ACCENT))
+                    .child(widgets::icon(
+                        IconName::Activity,
+                        theme::current(cx).ui.accent,
+                    ))
                     .child(div().flex_1().child("Server Monitor"))
                     .child(
                         Button::new("close-monitor")

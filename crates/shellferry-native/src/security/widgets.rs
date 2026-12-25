@@ -36,53 +36,40 @@ pub fn icon(name: IconName, color: u32) -> Icon {
     Icon::new(name).size_4().text_color(rgb(color))
 }
 
-pub fn muted(text: impl Into<SharedString>) -> Div {
-    div().text_color(rgb(theme::TEXT_MUTED)).child(text.into())
+pub fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_color(rgb(theme::current(cx).ui.text_muted))
+        .child(text.into())
 }
 
-fn message(name: IconName, text: String, color: u32, background: u32, border: u32) -> Div {
+fn message(name: IconName, text: String, color: u32) -> Div {
     div()
         .flex()
         .items_center()
         .gap_2()
         .p_2()
         .rounded_md()
-        .bg(rgba(background))
+        .bg(Hsla::from(rgb(color)).opacity(0.1))
         .border_1()
-        .border_color(rgba(border))
+        .border_color(Hsla::from(rgb(color)).opacity(0.4))
         .text_color(rgb(color))
         .child(icon(name, color))
         .child(div().flex_1().min_w_0().child(text))
 }
 
-pub fn error_box(text: impl Into<String>) -> Div {
-    message(
-        IconName::CircleAlert,
-        text.into(),
-        0xfda4af,
-        0x4c051966,
-        0x9f123966,
-    )
+pub fn error_box(text: impl Into<String>, cx: &App) -> Div {
+    let color = theme::current(cx).ui.danger;
+    message(IconName::CircleAlert, text.into(), color)
 }
 
-pub fn warning_box(text: impl Into<String>) -> Div {
-    message(
-        IconName::CircleAlert,
-        text.into(),
-        0xfde68a,
-        0x451a0366,
-        0x92400e66,
-    )
+pub fn warning_box(text: impl Into<String>, cx: &App) -> Div {
+    let color = theme::current(cx).ui.warning;
+    message(IconName::CircleAlert, text.into(), color)
 }
 
-pub fn success_box(text: impl Into<String>) -> Div {
-    message(
-        IconName::Check,
-        text.into(),
-        0x6ee7b7,
-        0x022c2266,
-        0x065f4666,
-    )
+pub fn success_box(text: impl Into<String>, cx: &App) -> Div {
+    let color = theme::current(cx).ui.success;
+    message(IconName::Check, text.into(), color)
 }
 
 /// A coloured dot with a label, the React status mark.

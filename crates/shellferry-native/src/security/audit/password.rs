@@ -73,14 +73,14 @@ impl Render for Password {
             .gap_3()
             .child(widgets::header(
                 "sudo password",
-                widgets::muted("The full check reads files only an administrator can read."),
+                widgets::muted("The full check reads files only an administrator can read.", cx),
                 true,
                 cx,
             ))
             .child("The password is sent to sudo on this connection only and is not saved.")
             .children(
                 self.wrong
-                    .then(|| widgets::error_box("sudo did not accept that. The password is wrong, or this account may not use sudo.")),
+                    .then(|| widgets::error_box("sudo did not accept that. The password is wrong, or this account may not use sudo.", cx)),
             )
             .child(Input::new(&self.input).aria_label("sudo password"))
             .child(

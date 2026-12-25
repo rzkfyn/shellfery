@@ -40,15 +40,19 @@ struct Locked(bool);
 impl Global for Locked {}
 
 fn locked(cx: &App) -> bool {
-    cx.try_global::<Locked>().is_some_and(|l| l.0)
+    // Until the app lock has read its settings, the app counts as locked.
+    cx.try_global::<Locked>().is_none_or(|l| l.0)
 }
 
 /// For the app lock (security owner): while locked, no dialog of the shell stays or opens.
-#[allow(dead_code)]
 pub fn set_locked(value: bool, window: &mut Window, cx: &mut App) {
+    let was_locked = locked(cx);
     cx.set_global(Locked(value));
     if value {
         window.close_all_dialogs(cx);
+    } else if was_locked {
+        // Whatever of the first launch is still pending.
+        window.defer(cx, first_launch::run);
     }
 }
 

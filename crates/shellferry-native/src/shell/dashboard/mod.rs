@@ -45,6 +45,9 @@ impl Dashboard {
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
         cx.observe(&connections::entity(cx), |_, _, cx| cx.notify())
             .detach();
+        // The Passkey and 2FA buttons show this.
+        let security = crate::security::entity(cx);
+        cx.observe(&security, |_, _, cx| cx.notify()).detach();
         let confirm_focus = cx.focus_handle();
         // The confirmation reverts as soon as it loses focus.
         cx.on_blur(&confirm_focus, window, |view, _, cx| {

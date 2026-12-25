@@ -21,6 +21,7 @@ use crate::common::bus::Bus;
 use crate::common::jobs;
 use crate::common::settings::ViewMode;
 use crate::common::state::{self, Session, Status};
+use crate::security::guard;
 
 /// The server the page is about.
 #[derive(Clone, PartialEq)]
@@ -64,6 +65,15 @@ impl SecurityPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_in(&state::entity(cx), window, |view, _, window, cx| {
             view.follow(window, cx)
+        })
+        .detach();
+        // Locking stops a running check, which closes its channel on the server.
+        let security = guard::entity(cx);
+        cx.observe(&security, |view, _, cx| {
+            if view.running.is_some() && guard::is_locked(cx) {
+                view.cancel(cx);
+                view.error = Some("The check was stopped because the app locked.".into());
+            }
         })
         .detach();
         Self {

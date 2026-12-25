@@ -349,8 +349,8 @@ impl VaultDialog {
         let ui = theme::current(cx).ui;
         let filled = |input: &Entity<InputState>, cx: &App| !input.read(cx).value().is_empty();
         let messages = |d: Div| {
-            d.children(self.error.clone().map(widgets::error_box))
-                .children(self.success.map(widgets::success_box))
+            d.children(self.error.clone().map(|e| widgets::error_box(e, cx)))
+                .children(self.success.map(|t| widgets::success_box(t, cx)))
         };
         let form = div().flex().flex_col().gap_3();
         match self.mode {
@@ -361,9 +361,10 @@ impl VaultDialog {
                     "Enter your master password to decrypt saved SSH profiles and credentials.",
                 )
                 .when(wait > 0, |f| {
-                    f.child(widgets::warning_box(format!(
-                        "Temporary lockout active: wait {wait}s before trying again."
-                    )))
+                    f.child(widgets::warning_box(
+                        format!("Temporary lockout active: wait {wait}s before trying again."),
+                        cx,
+                    ))
                 })
                 .child(field("Master Password", &self.current))
                 .map(messages)
@@ -411,8 +412,7 @@ impl VaultDialog {
             Mode::Remove => {
                 let ready = filled(&self.current, cx);
                 form.child(widgets::error_box(
-                    "Warning: Disabling the vault will save your profiles in unencrypted plaintext on disk.",
-                ))
+                    "Warning: Disabling the vault will save your profiles in unencrypted plaintext on disk.", cx))
                 .child(field("Current Master Password", &self.current))
                 .map(messages)
                 .child(self.actions(
@@ -425,8 +425,7 @@ impl VaultDialog {
                 let ready =
                     !self.recovery.read(cx).value().trim().is_empty() && filled(&self.new, cx);
                 form.child(widgets::warning_box(
-                    "Emergency Vault Recovery. Enter your emergency recovery key to regain access to your encrypted connection profiles and set a new master password.",
-                ))
+                    "Emergency Vault Recovery. Enter your emergency recovery key to regain access to your encrypted connection profiles and set a new master password.", cx))
                 .child(field("Emergency Recovery Key", &self.recovery))
                 .child(field("2FA Authenticator Code (Optional / if 2FA is active)", &self.code))
                 .child(field("New Master Password", &self.new))
@@ -448,8 +447,7 @@ impl VaultDialog {
             Mode::ShowKey => {
                 let key = self.key.clone();
                 form.child(widgets::success_box(
-                    "Vault Encrypted Successfully! Save your Emergency Recovery Key now. If you ever forget your master password, this key is the only way to recover your saved profiles.",
-                ))
+                    "Vault Encrypted Successfully! Save your Emergency Recovery Key now. If you ever forget your master password, this key is the only way to recover your saved profiles.", cx))
                 .child(
                     div()
                         .flex()
@@ -486,7 +484,7 @@ impl VaultDialog {
                                 .p_2()
                                 .font_family("Consolas")
                                 .font_weight(FontWeight::BOLD)
-                                .text_color(rgb(0xfcd34d))
+                                .text_color(rgb(theme::current(cx).ui.warning))
                                 .child(self.key.clone()),
                         ),
                 )
@@ -534,9 +532,9 @@ impl Render for VaultDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let status = connections::read(cx).vault_status.clone();
         let (color, label) = match (status.is_encrypted, status.is_unlocked) {
-            (false, _) => (theme::TEXT_MUTED, "Unencrypted (Plaintext)"),
-            (true, true) => (theme::SUCCESS, "Unlocked · AES-256-GCM"),
-            (true, false) => (theme::WARNING, "Locked"),
+            (false, _) => (theme::current(cx).ui.text_muted, "Unencrypted (Plaintext)"),
+            (true, true) => (theme::current(cx).ui.success, "Unlocked · AES-256-GCM"),
+            (true, false) => (theme::current(cx).ui.warning, "Locked"),
         };
         let header = widgets::header(
             "Master Password Vault",
