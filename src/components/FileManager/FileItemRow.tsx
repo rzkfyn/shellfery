@@ -7,9 +7,12 @@ import { Folder, File, FileCode, Archive } from 'lucide-react';
 interface FileItemRowProps {
   entry: FileEntry;
   isSelected: boolean;
+  isCursor: boolean;
+  rowId: string;
+  rowIndex: number;
   isRemote?: boolean;
   selectedPaths: string[];
-  onSelect: (entry: FileEntry, event: React.MouseEvent) => void;
+  onSelect: (entry: FileEntry, modifiers: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean }) => void;
   onDoubleClick: (entry: FileEntry) => void;
   onContextMenu?: (entry: FileEntry, event: React.MouseEvent) => void;
   onDropOnFolder?: (targetFolder: string, source: 'local' | 'remote', paths: string[]) => void;
@@ -19,6 +22,9 @@ interface FileItemRowProps {
 export const FileItemRow: React.FC<FileItemRowProps> = ({
   entry,
   isSelected,
+  isCursor,
+  rowId,
+  rowIndex,
   isRemote = false,
   selectedPaths,
   onSelect,
@@ -130,6 +136,10 @@ export const FileItemRow: React.FC<FileItemRowProps> = ({
   return (
     <div
       draggable
+      id={rowId}
+      role="row"
+      aria-rowindex={rowIndex}
+      aria-selected={isSelected}
       data-file-row="true"
       data-is-dir={entry.isDir ? 'true' : 'false'}
       data-is-remote={isRemote ? 'true' : 'false'}
@@ -147,15 +157,31 @@ export const FileItemRow: React.FC<FileItemRowProps> = ({
           onContextMenu(entry, e);
         }
       }}
-      className={`group flex h-[24px] items-center px-3 text-xs select-none cursor-pointer transition-colors ${
+      className={`flex h-[24px] items-center px-3 border-l-2 text-xs select-none cursor-pointer transition-colors ${
         isFolderDragOver
           ? 'bg-indigo-500/25 border-2 border-indigo-500 text-white'
           : isSelected
-          ? 'bg-[#2a2b42] text-white border-l-2 border-l-indigo-400'
-          : 'text-slate-300 hover:bg-[#232336] hover:text-white'
-      }`}
+          ? 'bg-indigo-600/25 text-white border-l-indigo-400'
+          : 'border-l-transparent text-slate-300 hover:bg-surface-hover hover:text-white'
+      } ${isCursor ? 'group-focus/grid:ring-1 group-focus/grid:ring-inset group-focus/grid:ring-indigo-300' : ''}`}
     >
+      <span role="gridcell" className="flex w-6 shrink-0 items-center">
+        <input
+          type="checkbox"
+          tabIndex={-1}
+          aria-label={`Select ${entry.name}`}
+          checked={isSelected}
+          onChange={() => {}}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect(entry, { ctrlKey: true, shiftKey: e.shiftKey });
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className="accent-indigo-500 cursor-pointer"
+        />
+      </span>
       <div
+        role="gridcell"
         className="flex flex-1 items-center gap-2 pr-2 min-w-0 overflow-hidden"
         title={entry.name}
       >
@@ -167,16 +193,18 @@ export const FileItemRow: React.FC<FileItemRowProps> = ({
       </div>
       {showSize && (
         <div
-          style={{ width: `${sizeWidth}px` }}
-          className="text-right text-slate-500 font-mono text-[10px] shrink-0 truncate overflow-hidden"
+          role="gridcell"
+          style={{ width: `min(${sizeWidth}px, 22cqw)` }}
+          className="@max-[250px]:hidden text-right text-slate-400 tabular-nums text-xs shrink-0 truncate overflow-hidden"
         >
           {formatSize(entry.size)}
         </div>
       )}
       {showModified && (
         <div
-          style={{ width: `${modifiedWidth}px` }}
-          className="text-right text-slate-500 font-mono text-[10px] shrink-0 pr-1 truncate overflow-hidden"
+          role="gridcell"
+          style={{ width: `min(${modifiedWidth}px, 30cqw)` }}
+          className="@max-[360px]:hidden text-right text-slate-400 tabular-nums text-xs shrink-0 pr-1 truncate overflow-hidden"
         >
           {formatDate(entry.modified)}
         </div>

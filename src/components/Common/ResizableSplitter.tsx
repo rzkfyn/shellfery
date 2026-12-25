@@ -54,7 +54,7 @@ export const ResizableSplitter: React.FC<ResizableSplitterProps> = ({
         direction === 'horizontal'
           ? 'w-[7px] cursor-col-resize hover:bg-indigo-500/50'
           : 'h-[7px] cursor-row-resize hover:bg-indigo-500/50'
-      } ${isDragging ? 'bg-indigo-500' : 'bg-[#2a2b38]'} ${className}`}
+      } ${isDragging ? 'bg-indigo-500' : 'bg-line'} ${className}`}
     >
       {/* Invisible expanded hit area for easy grabbing */}
       <div

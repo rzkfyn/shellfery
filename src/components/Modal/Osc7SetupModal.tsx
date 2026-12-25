@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Terminal, Copy, Check, X, ExternalLink } from 'lucide-react';
 import { tauriApi } from '../../services/tauri';
+import { Dialog } from '../Common/Dialog';
+import { btnPrimaryCls, iconBtnCls, focusRingCls } from '../Common/ui';
 
 const OSC7_SPECS_URL = 'https://iterm2.com/documentation-escape-codes.html';
 export type ShellType = 'bash' | 'zsh' | 'fish';
@@ -37,7 +39,7 @@ add-zsh-hook chpwd chpwd_osc7`,
     configPath: '~/.config/fish/config.fish',
     instruction: 'Add to ~/.config/fish/config.fish on the remote server.',
     snippet: `function emit_osc7 --on-variable PWD
-  printf \'\\e]7;file://%s%s\\e\\\\\' (hostname) $PWD
+  printf '\\e]7;file://%s%s\\e\\\\' (hostname) $PWD
 end`,
   },
 };
@@ -58,6 +60,7 @@ export const Osc7SetupModal: React.FC<Osc7SetupModalProps> = ({
   const [activeTab, setActiveTab] = useState<ShellType>(defaultTab);
   const [copied, setCopied] = useState(false);
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const titleId = 'osc7-modal-title';
 
   useEffect(() => {
     setActiveTab(defaultTab);
@@ -72,24 +75,7 @@ export const Osc7SetupModal: React.FC<Osc7SetupModalProps> = ({
     };
   }, []);
 
-  useEffect(() => {
-    if (!isOpen || typeof window === 'undefined') return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
-
-  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget) {
-      onClose();
-    }
-  };
 
   const handleTabChange = (tab: ShellType) => {
     setActiveTab(tab);
@@ -110,114 +96,102 @@ export const Osc7SetupModal: React.FC<Osc7SetupModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 select-none animate-in fade-in duration-150"
-      onClick={handleBackdropClick}
+    <Dialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy={titleId}
+      maxWidthClass="max-w-lg"
+      className="flex flex-col select-none"
     >
-      <div
-        className="flex flex-col w-full max-w-lg rounded-xl bg-[#181824] border border-[#2a2b38] shadow-2xl text-slate-200 overflow-hidden"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="osc7-modal-title"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#2a2b38] bg-[#141420]">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#1e1e2d] border border-[#2a2b38] text-indigo-400 shrink-0">
-              <Terminal className="h-3.5 w-3.5" />
-            </div>
-            <div>
-              <h2 id="osc7-modal-title" className="text-sm font-semibold text-white tracking-tight">
-                Remote Shell OSC 7 Setup
-              </h2>
-            </div>
+      {/* Header */}
+      <div className="flex items-center justify-between px-5 py-3.5 border-b border-line bg-surface-subtle">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-surface border border-line text-indigo-400 shrink-0">
+            <Terminal className="h-3.5 w-3.5" />
           </div>
+          <h2 id={titleId} className="text-sm font-semibold text-white tracking-tight">
+            Remote Shell OSC 7 Setup
+          </h2>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          title="Close (Esc)"
+          className={iconBtnCls}
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Modal Body */}
+      <div className="p-5 space-y-4 overflow-y-auto">
+        <p className="text-xs text-slate-300 leading-relaxed">
+          SSH connections require remote shells to emit OSC 7 escape sequences to notify ShellFerry of directory changes. Add the configuration snippet below to your remote shell profile.
+        </p>
+
+        {/* Shell Selector Tabs */}
+        <div className="flex items-center gap-1.5 p-1 rounded-lg bg-app border border-line">
+          {SHELL_TABS.map((tabKey) => {
+            const tab = SHELL_CONFIGS[tabKey];
+            const isActive = activeTab === tabKey;
+            return (
+              <button
+                key={tabKey}
+                type="button"
+                onClick={() => handleTabChange(tabKey)}
+                className={`flex-1 px-3 py-1.5 text-xs font-medium rounded-md transition-colors text-center cursor-pointer ${focusRingCls} ${
+                  isActive
+                    ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 font-semibold shadow-xs'
+                    : 'text-slate-300 hover:text-white hover:bg-surface-subtle border border-transparent'
+                }`}
+              >
+                {tab.name}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Shell Content Block */}
+        <div className="space-y-2">
+          <p className="text-xs text-slate-400">
+            {SHELL_CONFIGS[activeTab].instruction}
+          </p>
+          <pre className="p-3.5 rounded-lg bg-app border border-line font-mono text-xs text-slate-200 overflow-x-auto whitespace-pre leading-relaxed select-text">
+            <code>{SHELL_CONFIGS[activeTab].snippet}</code>
+          </pre>
+        </div>
+
+        {/* Action Row */}
+        <div className="flex items-center justify-between pt-1">
+          <button type="button" onClick={handleCopy} className={btnPrimaryCls}>
+            {copied ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-300" />
+                <span>Copied!</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" />
+                <span>Copy Snippet</span>
+              </>
+            )}
+          </button>
+
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-            title="Close (Esc)"
+            onClick={() => {
+              tauriApi.openUrl(OSC7_SPECS_URL).catch(() => {
+                window.open(OSC7_SPECS_URL, '_blank', 'noopener,noreferrer');
+              });
+            }}
+            className={`flex items-center gap-1 text-xs text-slate-400 hover:text-indigo-400 transition-colors cursor-pointer rounded ${focusRingCls}`}
           >
-            <X className="h-4 w-4" />
+            <span>OSC 7 Specs</span>
+            <ExternalLink className="h-3 w-3" />
           </button>
         </div>
-
-        {/* Modal Body */}
-        <div className="p-5 space-y-4">
-          {/* Description */}
-          <p className="text-xs text-slate-300 leading-relaxed">
-            SSH connections require remote shells to emit OSC 7 escape sequences to notify ShellFerry of directory changes. Add the configuration snippet below to your remote shell profile.
-          </p>
-
-          {/* Shell Selector Tabs */}
-          <div className="flex items-center gap-1.5 p-1 rounded-lg bg-[#11111a] border border-[#2a2b38]">
-            {SHELL_TABS.map((tabKey) => {
-              const tab = SHELL_CONFIGS[tabKey];
-              const isActive = activeTab === tabKey;
-              return (
-                <button
-                  key={tabKey}
-                  type="button"
-                  onClick={() => handleTabChange(tabKey)}
-                  className={`flex-1 px-3 py-1.5 text-xs font-medium rounded-md transition-colors text-center cursor-pointer ${
-                    isActive
-                      ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 font-semibold shadow-xs'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-[#181824] border border-transparent'
-                  }`}
-                >
-                  {tab.name}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Shell Content Block */}
-          <div className="space-y-2">
-            <p className="text-xs text-slate-400">
-              {SHELL_CONFIGS[activeTab].instruction}
-            </p>
-            <pre className="p-3.5 rounded-lg bg-[#11111a] border border-[#2a2b38] font-mono text-xs text-slate-200 overflow-x-auto whitespace-pre leading-relaxed select-text">
-              <code>{SHELL_CONFIGS[activeTab].snippet}</code>
-            </pre>
-          </div>
-
-          {/* Action Row */}
-          <div className="flex items-center justify-between pt-1">
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition-colors cursor-pointer shadow-xs"
-            >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-300" />
-                  <span>Copied!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>Copy Snippet</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                tauriApi.openUrl(OSC7_SPECS_URL).catch(() => {
-                  window.open(OSC7_SPECS_URL, '_blank', 'noopener,noreferrer');
-                });
-              }}
-              className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-indigo-400 transition-colors cursor-pointer"
-            >
-              <span>OSC 7 Specs</span>
-              <ExternalLink className="h-3 w-3" />
-            </button>
-          </div>
-        </div>
       </div>
-    </div>
+    </Dialog>
   );
 };

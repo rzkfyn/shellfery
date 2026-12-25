@@ -6,6 +6,7 @@ vi.mock('../../services/tauri', () => ({
     onSshData: vi.fn().mockResolvedValue(() => {}),
     onSshClosed: vi.fn().mockResolvedValue(() => {}),
     sshConnect: vi.fn().mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 50))),
+    sshDisconnect: vi.fn().mockResolvedValue(undefined),
   },
 }));
 
@@ -125,5 +126,168 @@ describe('Low Memory Pressure Mitigations', () => {
 
     consoleWarnSpy.mockRestore();
     unregister();
+  });
+});
+
+describe('Session Reconnect & Listener Lifecycle Fixes', () => {
+  beforeEach(() => {
+    useSessionStore.setState({
+      activeSessions: [],
+      currentSessionId: null,
+      isConnecting: false,
+      error: null,
+    });
+    vi.clearAllMocks();
+  });
+
+  it('(a) failed manual reconnectSession sets status to disconnected, records error, and resolves without unhandled rejection', async () => {
+    const { tauriApi } = await import('../../services/tauri');
+    vi.mocked(tauriApi.sshConnect).mockRejectedValueOnce(new Error('Connection refused'));
+    vi.mocked(tauriApi.sshDisconnect).mockResolvedValueOnce(undefined);
+
+    useSessionStore.setState({
+      activeSessions: [
+        { id: 's-fail', name: 'Fail Host', host: '10.0.0.2', port: 22, username: 'root', authType: 'password', status: 'disconnected' },
+      ],
+      currentSessionId: 's-fail',
+    });
+
+    await expect(useSessionStore.getState().reconnectSession('s-fail')).resolves.toBeUndefined();
+
+    const state = useSessionStore.getState();
+    const session = state.activeSessions.find((s) => s.id === 's-fail');
+    expect(session?.status).toBe('disconnected');
+    expect(state.error).toBe('Connection refused');
+  });
+
+  it('(b) deduplicates concurrent reconnectSession calls for the same session id', async () => {
+    const { tauriApi } = await import('../../services/tauri');
+    let resolveConnect!: () => void;
+    vi.mocked(tauriApi.sshDisconnect).mockResolvedValue(undefined);
+    vi.mocked(tauriApi.sshConnect).mockImplementation(
+      () => new Promise<string>((resolve) => { resolveConnect = () => resolve('ok'); })
+    );
+
+    useSessionStore.setState({
+      activeSessions: [
+        { id: 's-dedup', name: 'Dedup Host', host: '10.0.0.3', port: 22, username: 'root', authType: 'password', status: 'disconnected' },
+      ],
+      currentSessionId: 's-dedup',
+    });
+
+    const p1 = useSessionStore.getState().reconnectSession('s-dedup');
+    const p2 = useSessionStore.getState().reconnectSession('s-dedup');
+
+    // Allow microtasks to progress past sshDisconnect and listeners
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    resolveConnect();
+    await Promise.all([p1, p2]);
+
+    expect(tauriApi.sshConnect).toHaveBeenCalledTimes(1);
+    const session = useSessionStore.getState().activeSessions.find((s) => s.id === 's-dedup');
+    expect(session?.status).toBe('connected');
+  });
+
+  it('(c) disconnects late connection and does not resurrect tab when closed while reconnect is in flight', async () => {
+    const { tauriApi } = await import('../../services/tauri');
+    let resolveConnect!: () => void;
+    const unlistenData = vi.fn();
+    const unlistenClosed = vi.fn();
+
+    vi.mocked(tauriApi.onSshData).mockResolvedValueOnce(unlistenData);
+    vi.mocked(tauriApi.onSshClosed).mockResolvedValueOnce(unlistenClosed);
+    vi.mocked(tauriApi.sshDisconnect).mockResolvedValue(undefined);
+    vi.mocked(tauriApi.sshConnect).mockImplementation(
+      () => new Promise<string>((resolve) => { resolveConnect = () => resolve('ok'); })
+    );
+
+    useSessionStore.setState({
+      activeSessions: [
+        { id: 's-close', name: 'Close Host', host: '10.0.0.4', port: 22, username: 'root', authType: 'password', status: 'disconnected' },
+      ],
+      currentSessionId: 's-close',
+    });
+
+    const reconnectPromise = useSessionStore.getState().reconnectSession('s-close');
+
+    // Wait for sshConnect to be invoked
+    await vi.waitFor(() => {
+      expect(tauriApi.sshConnect).toHaveBeenCalledTimes(1);
+    });
+
+    // User closes the tab while reconnect is in flight
+    await useSessionStore.getState().disconnectSession('s-close');
+
+    // Late connect resolves
+    resolveConnect();
+    await reconnectPromise;
+
+    const state = useSessionStore.getState();
+    expect(state.activeSessions.find((s) => s.id === 's-close')).toBeUndefined();
+    expect(tauriApi.sshDisconnect).toHaveBeenCalledTimes(3); // initial in reconnect, disconnectSession, and late-connect cleanup
+    expect(unlistenData).toHaveBeenCalled();
+    expect(unlistenClosed).toHaveBeenCalled();
+  });
+
+  it('(d) cleans up both event listeners when connectSession fails', async () => {
+    const { tauriApi } = await import('../../services/tauri');
+    const unlistenData = vi.fn();
+    const unlistenClosed = vi.fn();
+
+    vi.mocked(tauriApi.onSshData).mockResolvedValueOnce(unlistenData);
+    vi.mocked(tauriApi.onSshClosed).mockResolvedValueOnce(unlistenClosed);
+    vi.mocked(tauriApi.sshConnect).mockRejectedValueOnce(new Error('Auth failed'));
+
+    await expect(
+      useSessionStore.getState().connectSession({
+        id: 's-leak',
+        name: 'Leak Host',
+        host: '10.0.0.5',
+        port: 22,
+        username: 'root',
+        authType: 'password',
+      })
+    ).rejects.toThrow('Auth failed');
+
+    expect(unlistenData).toHaveBeenCalledTimes(1);
+    expect(unlistenClosed).toHaveBeenCalledTimes(1);
+    expect(useSessionStore.getState().isConnecting).toBe(false);
+    expect(useSessionStore.getState().error).toBe('Auth failed');
+  });
+
+  it('(e) restores each session own remote SFTP path after reconnect', async () => {
+    const { tauriApi } = await import('../../services/tauri');
+    const { useFileManagerStore } = await import('../fileManagerStore');
+    const loadRemoteDirSpy = vi.spyOn(useFileManagerStore.getState(), 'loadRemoteDir').mockResolvedValue(undefined);
+
+    vi.mocked(tauriApi.sshDisconnect).mockResolvedValue(undefined);
+    vi.mocked(tauriApi.sshConnect).mockResolvedValue('s-own-path');
+
+    useFileManagerStore.setState({
+      remote: {
+        ...useFileManagerStore.getState().remote,
+        currentPath: '/other/active/path',
+      },
+      remotePathBySession: {
+        's-own-path': '/var/www/own',
+        's-other': '/other/active/path',
+      },
+    });
+
+    useSessionStore.setState({
+      activeSessions: [
+        { id: 's-own-path', name: 'Own Host', host: '10.0.0.6', port: 22, username: 'root', authType: 'password', status: 'disconnected' },
+      ],
+      currentSessionId: 's-other',
+    });
+
+    await useSessionStore.getState().reconnectSession('s-own-path');
+
+    expect(loadRemoteDirSpy).toHaveBeenCalledWith('s-own-path', '/var/www/own');
+    loadRemoteDirSpy.mockRestore();
   });
 });

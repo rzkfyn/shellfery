@@ -125,31 +125,34 @@ describe('SettingsModal SFTP Split Sync & OSC 7 Guide Trigger', () => {
   it('toggles both checkboxes and updates useSettingsStore independently', () => {
     const { tree } = renderSettingsModal();
 
-    // Find all checkboxes in the SFTP tab (hidden files, syncToTerminal, syncFromTerminal)
-    const checkboxes = findElements(
-      tree,
-      (n) => n.type === 'input' && n.props?.type === 'checkbox'
+    const sftpTab = findElement(tree, (n) => typeof n.type === 'function' && n.type.name === 'SftpTab');
+    expect(sftpTab).not.toBeNull();
+    const sftpTree = sftpTab.type(sftpTab.props);
+
+    const toggleRows = findElements(
+      sftpTree,
+      (n) => typeof n.type === 'function' && n.type.name === 'ToggleRow'
     );
-    expect(checkboxes.length).toBe(3);
+    expect(toggleRows.length).toBe(3);
 
-    const sftpToTerminalCheckbox = checkboxes[1];
-    const sftpFromTerminalCheckbox = checkboxes[2];
+    const sftpToTerminalToggle = toggleRows[1];
+    const sftpFromTerminalToggle = toggleRows[2];
 
-    expect(sftpToTerminalCheckbox.props.checked).toBe(true);
-    expect(sftpFromTerminalCheckbox.props.checked).toBe(false);
+    expect(sftpToTerminalToggle.props.checked).toBe(true);
+    expect(sftpFromTerminalToggle.props.checked).toBe(false);
 
     // Toggle sftpSyncToTerminal off
-    sftpToTerminalCheckbox.props.onChange({ target: { checked: false } });
+    sftpToTerminalToggle.props.onChange(false);
     expect(useSettingsStore.getState().settings.sftpSyncToTerminal).toBe(false);
     expect(useSettingsStore.getState().settings.sftpSyncFromTerminal).toBe(false);
 
     // Toggle sftpSyncFromTerminal on
-    sftpFromTerminalCheckbox.props.onChange({ target: { checked: true } });
+    sftpFromTerminalToggle.props.onChange(true);
     expect(useSettingsStore.getState().settings.sftpSyncToTerminal).toBe(false);
     expect(useSettingsStore.getState().settings.sftpSyncFromTerminal).toBe(true);
 
     // Toggle sftpSyncToTerminal back on
-    sftpToTerminalCheckbox.props.onChange({ target: { checked: true } });
+    sftpToTerminalToggle.props.onChange(true);
     expect(useSettingsStore.getState().settings.sftpSyncToTerminal).toBe(true);
     expect(useSettingsStore.getState().settings.sftpSyncFromTerminal).toBe(true);
   });
@@ -162,11 +165,14 @@ describe('SettingsModal SFTP Split Sync & OSC 7 Guide Trigger', () => {
     expect(osc7Modal).not.toBeNull();
     expect(osc7Modal.props.isOpen).toBe(false);
 
-    // Find the help button next to "Sync Terminal to SFTP"
-    const helpButton = findElement(
-      tree,
-      (n) => n.type === 'button' && n.props?.title === 'View remote shell setup guide'
+    // Find the help button inside SftpTab's labelExtra prop
+    const sftpTab = findElement(tree, (n) => typeof n.type === 'function' && n.type.name === 'SftpTab');
+    const sftpTree = sftpTab.type(sftpTab.props);
+    const sftpFromTerminalToggle = findElement(
+      sftpTree,
+      (n) => typeof n.type === 'function' && n.type.name === 'ToggleRow' && n.props?.label === 'Sync Terminal to SFTP'
     );
+    const helpButton = sftpFromTerminalToggle?.props?.labelExtra;
     expect(helpButton).not.toBeNull();
 
     // Click the help button

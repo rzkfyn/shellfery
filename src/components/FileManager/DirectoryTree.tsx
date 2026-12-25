@@ -188,7 +188,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           className={`flex items-center gap-1 py-1 pr-2 rounded text-xs cursor-pointer select-none transition-colors ${
             isSelected
               ? 'bg-indigo-600/30 text-indigo-200 font-medium'
-              : 'text-slate-300 hover:bg-[#252538] hover:text-white'
+              : 'text-slate-300 hover:bg-surface-hover hover:text-white'
           }`}
           onClick={() => handleSelect(node)}
         >
@@ -199,6 +199,8 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               e.stopPropagation();
               toggleNode(node);
             }}
+            aria-label={`${node.isExpanded ? 'Collapse' : 'Expand'} ${node.name}`}
+            aria-expanded={node.isExpanded}
             className="p-0.5 rounded hover:bg-slate-700/40 text-slate-400 hover:text-white shrink-0 cursor-pointer"
           >
             {node.isLoading ? (
@@ -218,7 +220,7 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
           )}
 
           {/* Folder Name */}
-          <span className="truncate text-[11px] font-mono leading-none">{node.name}</span>
+          <button type="button" className="truncate text-left text-xs font-mono leading-4 cursor-pointer" aria-current={isSelected ? 'true' : undefined}>{node.name}</button>
         </div>
 
         {/* Children */}
@@ -232,8 +234,8 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#151522] border-b border-[#2a2b38] overflow-hidden select-none">
-      <div className="flex h-[24px] items-center justify-between px-2.5 bg-[#101018] border-b border-[#2a2b38] text-[10px] text-slate-400 font-semibold uppercase tracking-wider shrink-0">
+    <div className="flex flex-col h-full w-full bg-surface-subtle border-b border-line overflow-hidden select-none">
+      <div className="flex h-[24px] items-center justify-between px-2.5 bg-app border-b border-line text-xs text-slate-400 font-semibold uppercase tracking-wider shrink-0">
         <span>Directory Tree</span>
         <button
           type="button"
@@ -252,8 +254,9 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
               ]);
             });
           }}
-          className="p-0.5 rounded text-slate-400 hover:text-white hover:bg-[#252538] transition-colors cursor-pointer"
+          className="p-0.5 rounded text-slate-400 hover:text-white hover:bg-surface-hover transition-colors cursor-pointer"
           title="Refresh Directory Tree"
+          aria-label="Refresh Directory Tree"
         >
           <RefreshCw className="h-2.5 w-2.5" />
         </button>

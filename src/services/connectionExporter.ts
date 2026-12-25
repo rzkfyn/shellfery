@@ -9,7 +9,7 @@ export function exportToFileZillaXml(connections: SavedConnection[]): string {
 
   for (const conn of connections) {
     const passTag = conn.password
-      ? `\t\t\t<Pass encoding="base64">${typeof btoa !== 'undefined' ? btoa(conn.password) : Buffer.from(conn.password).toString('base64')}</Pass>\n`
+      ? `\t\t\t<Pass encoding="base64">${toBase64Utf8(conn.password)}</Pass>\n`
       : '';
     const keyTag = conn.privateKeyPath
       ? `\t\t\t<Keyfile>${escapeXml(conn.privateKeyPath)}</Keyfile>\n`
@@ -43,6 +43,18 @@ ${bookmarksXml}\t\t</Server>\n${folderClose}`;
 
   xml += '\t</Servers>\n</FileZilla3>\n';
   return xml;
+}
+
+function toBase64Utf8(value: string): string {
+  if (typeof btoa !== 'undefined') {
+    const bytes = new TextEncoder().encode(value);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary);
+  }
+  return Buffer.from(value, 'utf-8').toString('base64');
 }
 
 function escapeXml(unsafe: string): string {

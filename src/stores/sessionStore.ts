@@ -17,6 +17,7 @@ const intentionalDisconnects = new Set<string>();
 const reconnectAttemptsMap = new Map<string, number>();
 const reconnectTimerMap = new Map<string, any>();
 const inFlightConnections = new Map<string, Promise<string>>();
+const inFlightReconnects = new Map<string, Promise<void>>();
 
 const lowMemoryCleanups = new Set<() => void>();
 
@@ -102,13 +103,147 @@ async function attemptAutoReconnect(sessionId: string) {
 
   const timer = setTimeout(async () => {
     try {
-      await useSessionStore.getState().reconnectSession(sessionId);
+      await performReconnect(sessionId);
     } catch {
       attemptAutoReconnect(sessionId);
     }
   }, delayMs);
 
   reconnectTimerMap.set(sessionId, timer);
+}
+
+function performReconnect(id: string): Promise<void> {
+  const existing = inFlightReconnects.get(id);
+  if (existing) {
+    return existing;
+  }
+
+  if (reconnectTimerMap.has(id)) {
+    clearTimeout(reconnectTimerMap.get(id));
+    reconnectTimerMap.delete(id);
+  }
+
+  const session = useSessionStore.getState().activeSessions.find((s) => s.id === id);
+  if (!session) return Promise.resolve();
+
+  intentionalDisconnects.delete(id);
+
+  useSessionStore.setState((state) => ({
+    activeSessions: state.activeSessions.map((s) =>
+      s.id === id ? { ...s, status: 'reconnecting' } : s
+    ),
+  }));
+
+  const reconnectPromise = (async () => {
+    let unlistenData: (() => void) | null = null;
+    let unlistenClosed: (() => void) | null = null;
+
+    const cleanupListeners = () => {
+      if (unlistenData) {
+        unlistenData();
+        if (sessionListeners.get(id) === unlistenData) {
+          sessionListeners.delete(id);
+        }
+        unlistenData = null;
+      }
+      if (unlistenClosed) {
+        unlistenClosed();
+        if (sessionClosedListeners.get(id) === unlistenClosed) {
+          sessionClosedListeners.delete(id);
+        }
+        unlistenClosed = null;
+      }
+    };
+
+    try {
+      try {
+        await tauriApi.sshDisconnect(id);
+      } catch {}
+
+      const oldUnlisten = sessionListeners.get(id);
+      if (oldUnlisten) {
+        oldUnlisten();
+        sessionListeners.delete(id);
+      }
+      const oldClosedUnlisten = sessionClosedListeners.get(id);
+      if (oldClosedUnlisten) {
+        oldClosedUnlisten();
+        sessionClosedListeners.delete(id);
+      }
+
+      if (intentionalDisconnects.has(id)) {
+        return;
+      }
+
+      unlistenData = await tauriApi.onSshData(id, (chunk) => {
+        const history = sessionOutputHistory.get(id);
+        if (history) {
+          history.push(chunk);
+          if (history.length > 1000) history.shift();
+        }
+        const liveCb = sessionLiveCallbacks.get(id);
+        if (liveCb) {
+          liveCb(chunk);
+        }
+      });
+      sessionListeners.set(id, unlistenData);
+
+      unlistenClosed = await tauriApi.onSshClosed(id, () => {
+        attemptAutoReconnect(id);
+      });
+      sessionClosedListeners.set(id, unlistenClosed);
+
+      if (intentionalDisconnects.has(id)) {
+        cleanupListeners();
+        return;
+      }
+
+      await tauriApi.sshConnect({ ...session, id });
+
+      if (intentionalDisconnects.has(id)) {
+        cleanupListeners();
+        try {
+          await tauriApi.sshDisconnect(id);
+        } catch {}
+        return;
+      }
+
+      reconnectAttemptsMap.delete(id);
+      emitTerminalNotice(id, '\r\n\x1b[32m[ShellFerry: Connection restored successfully!]\x1b[0m\r\n');
+
+      // Restore this session's own remote SFTP directory if recorded
+      try {
+        const fileStore = useFileManagerStore.getState();
+        const savedPath = fileStore.remotePathBySession[id];
+        if (savedPath) {
+          fileStore.loadRemoteDir(id, savedPath).catch(() => {});
+        }
+      } catch {}
+
+      useSessionStore.setState((state) => ({
+        activeSessions: state.activeSessions.map((s) =>
+          s.id === id ? { ...s, status: 'connected' } : s
+        ),
+      }));
+    } catch (err: unknown) {
+      cleanupListeners();
+      if (!intentionalDisconnects.has(id)) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        useSessionStore.setState((state) => ({
+          error: errMsg,
+          activeSessions: state.activeSessions.map((s) =>
+            s.id === id ? { ...s, status: 'disconnected' } : s
+          ),
+        }));
+      }
+      throw err;
+    } finally {
+      inFlightReconnects.delete(id);
+    }
+  })();
+
+  inFlightReconnects.set(id, reconnectPromise);
+  return reconnectPromise;
 }
 
 /**
@@ -189,8 +324,28 @@ export const useSessionStore = create<SessionState>((set) => ({
 
     const connectPromise = (async () => {
       set({ isConnecting: true, error: null });
+      const sessionId = config.id || crypto.randomUUID();
+      let unlisten: (() => void) | null = null;
+      let unlistenClosed: (() => void) | null = null;
+
+      const cleanupListeners = () => {
+        if (unlisten) {
+          unlisten();
+          if (sessionListeners.get(sessionId) === unlisten) {
+            sessionListeners.delete(sessionId);
+          }
+          unlisten = null;
+        }
+        if (unlistenClosed) {
+          unlistenClosed();
+          if (sessionClosedListeners.get(sessionId) === unlistenClosed) {
+            sessionClosedListeners.delete(sessionId);
+          }
+          unlistenClosed = null;
+        }
+      };
+
       try {
-        const sessionId = config.id || crypto.randomUUID();
         intentionalDisconnects.delete(sessionId);
         reconnectAttemptsMap.delete(sessionId);
 
@@ -200,7 +355,7 @@ export const useSessionStore = create<SessionState>((set) => ({
         }
 
         // Register persistent Tauri listener BEFORE connecting
-        const unlisten = await tauriApi.onSshData(sessionId, (chunk) => {
+        unlisten = await tauriApi.onSshData(sessionId, (chunk) => {
           const history = sessionOutputHistory.get(sessionId);
           if (history) {
             history.push(chunk);
@@ -213,12 +368,21 @@ export const useSessionStore = create<SessionState>((set) => ({
         });
         sessionListeners.set(sessionId, unlisten);
 
-        const unlistenClosed = await tauriApi.onSshClosed(sessionId, () => {
+        unlistenClosed = await tauriApi.onSshClosed(sessionId, () => {
           attemptAutoReconnect(sessionId);
         });
         sessionClosedListeners.set(sessionId, unlistenClosed);
 
         await tauriApi.sshConnect({ ...config, id: sessionId });
+
+        if (intentionalDisconnects.has(sessionId)) {
+          cleanupListeners();
+          try {
+            await tauriApi.sshDisconnect(sessionId);
+          } catch {}
+          set({ isConnecting: false });
+          return sessionId;
+        }
 
         const sessionWithId: SessionConfig = { ...config, id: sessionId, status: 'connected' };
         const isFreshSession = !useSessionStore.getState().activeSessions.some((s) => s.id === sessionId);
@@ -230,6 +394,7 @@ export const useSessionStore = create<SessionState>((set) => ({
         }));
         return sessionId;
       } catch (err: unknown) {
+        cleanupListeners();
         const errMsg = err instanceof Error ? err.message : String(err);
         set({ isConnecting: false, error: errMsg });
         throw err;
@@ -243,73 +408,12 @@ export const useSessionStore = create<SessionState>((set) => ({
   },
 
   reconnectSession: async (id) => {
-    if (reconnectTimerMap.has(id)) {
-      clearTimeout(reconnectTimerMap.get(id));
-      reconnectTimerMap.delete(id);
-    }
-
-    const session = useSessionStore.getState().activeSessions.find((s) => s.id === id);
-    if (!session) return;
-
-    intentionalDisconnects.delete(id);
-
-    useSessionStore.setState((state) => ({
-      activeSessions: state.activeSessions.map((s) =>
-        s.id === id ? { ...s, status: 'reconnecting' } : s
-      ),
-    }));
-
     try {
-      await tauriApi.sshDisconnect(id);
-    } catch {}
-
-    const oldUnlisten = sessionListeners.get(id);
-    if (oldUnlisten) {
-      oldUnlisten();
-      sessionListeners.delete(id);
+      await performReconnect(id);
+    } catch {
+      // Error and disconnected status are already recorded in store state.
+      // Manual reconnect callers should not produce unhandled promise rejections.
     }
-    const oldClosedUnlisten = sessionClosedListeners.get(id);
-    if (oldClosedUnlisten) {
-      oldClosedUnlisten();
-      sessionClosedListeners.delete(id);
-    }
-
-    const unlistenData = await tauriApi.onSshData(id, (chunk) => {
-      const history = sessionOutputHistory.get(id);
-      if (history) {
-        history.push(chunk);
-        if (history.length > 1000) history.shift();
-      }
-      const liveCb = sessionLiveCallbacks.get(id);
-      if (liveCb) {
-        liveCb(chunk);
-      }
-    });
-    sessionListeners.set(id, unlistenData);
-
-    const unlistenClosed = await tauriApi.onSshClosed(id, () => {
-      attemptAutoReconnect(id);
-    });
-    sessionClosedListeners.set(id, unlistenClosed);
-
-    await tauriApi.sshConnect({ ...session, id });
-
-    reconnectAttemptsMap.delete(id);
-    emitTerminalNotice(id, '\r\n\x1b[32m[ShellFerry: Connection restored successfully!]\x1b[0m\r\n');
-
-    // Restore remote SFTP directory if active
-    try {
-      const fileStore = useFileManagerStore.getState();
-      if (fileStore.remote.currentPath) {
-        fileStore.loadRemoteDir(id, fileStore.remote.currentPath).catch(() => {});
-      }
-    } catch {}
-
-    useSessionStore.setState((state) => ({
-      activeSessions: state.activeSessions.map((s) =>
-        s.id === id ? { ...s, status: 'connected' } : s
-      ),
-    }));
   },
 
   disconnectSession: async (id) => {

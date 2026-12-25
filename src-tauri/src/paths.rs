@@ -1,5 +1,6 @@
 use std::fs;
-use std::path::PathBuf;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 /// Must match `identifier` in tauri.conf.json (enforced by test).
 pub const IDENTIFIER: &str = "io.github.rzkfyn.shellferry";
@@ -17,9 +18,56 @@ pub fn config_dir() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// Replace a file so that a crash leaves either the old or the new content, never a partial one.
+/// Owner-only (0600) on unix from the moment the temp file exists.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    // Write through a symlinked data file instead of replacing the link.
+    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
+
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+
+    let result = options.open(&temp).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, &path)
+    });
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn atomic_write_replaces_and_leaves_no_temp() {
+        let dir = std::env::temp_dir().join(format!("shellferry-atomic-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("data.json");
+        write_atomic(&path, b"first").unwrap();
+        write_atomic(&path, b"second").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"second");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+
+        // A failed replace leaves the target and no temp file behind.
+        let blocked = dir.join("subdir");
+        fs::create_dir_all(blocked.join("keep")).unwrap();
+        assert!(write_atomic(&blocked, b"x").is_err());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        let _ = fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn identifier_matches_tauri_conf() {

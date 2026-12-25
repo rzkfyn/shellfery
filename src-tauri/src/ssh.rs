@@ -1,19 +1,40 @@
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::Duration;
 
 use parking_lot::Mutex;
 use ssh2::{CheckResult, KnownHostFileKind, MethodType, Session};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Runtime};
 use tokio::sync::mpsc::unbounded_channel;
 use uuid::Uuid;
 
 use crate::models::{AuthType, SessionConfig};
-use crate::session::{ActiveSession, SessionManager};
+use crate::session::{ActiveSession, PtyMsg, SessionManager};
+
+/// Upper bound for one blocking libssh2 call (handshake, auth, SFTP request).
+///
+/// Do not combine with `set_keepalive` on a session that makes blocking calls: with a keepalive
+/// interval shorter than the timeout, libssh2's `_libssh2_wait_socket` gives up as soon as the
+/// next keepalive is due, so slow but healthy operations fail early.
+pub const SSH_TIMEOUT_MS: u32 = 30_000;
+
+pub struct ConnectOptions {
+    pub known_hosts: Option<PathBuf>,
+    pub timeout_ms: u32,
+}
+
+impl Default for ConnectOptions {
+    fn default() -> Self {
+        Self {
+            known_hosts: dirs::home_dir().map(|h| h.join(".ssh").join("known_hosts")),
+            timeout_ms: SSH_TIMEOUT_MS,
+        }
+    }
+}
 
 /// Resolve an existing public key associated with a private key path if available.
 /// Checks `<path>.pub` (direct append, e.g. `id_ed25519` -> `id_ed25519.pub`)
@@ -226,22 +247,15 @@ fn collect_known_key_types_from_str(content: &str, host: &str, port: u16) -> Vec
 }
 
 /// Helper called right before `handshake()`.
-/// Reads `~/.ssh/known_hosts`, finds known key types for `host:port`, and prioritizes
+/// Reads known_hosts, finds known key types for `host:port`, and prioritizes
 /// them via `sess.method_pref(MethodType::HostKey, ...)`.
 /// Best effort: all failures are silently ignored, never failing the connection.
-fn prefer_known_host_key_algs(sess: &Session, host: &str, port: u16) {
-    let known_hosts_path = match dirs::home_dir().map(|h| h.join(".ssh").join("known_hosts")) {
-        Some(p) => p,
-        None => return,
-    };
-    if !known_hosts_path.exists() {
+fn prefer_known_host_key_algs(sess: &Session, host: &str, port: u16, known_hosts: Option<&Path>) {
+    let Some(Ok(content)) = known_hosts.map(std::fs::read) else {
         return;
-    }
-    let content = match std::fs::read_to_string(known_hosts_path) {
-        Ok(c) => c,
-        Err(_) => return,
     };
-    let known_types = collect_known_key_types_from_str(&content, host, port);
+    let known_types =
+        collect_known_key_types_from_str(&String::from_utf8_lossy(&content), host, port);
     if known_types.is_empty() {
         return;
     }
@@ -256,17 +270,50 @@ fn prefer_known_host_key_algs(sess: &Session, host: &str, port: u16) {
     }
 }
 
+/// Append one line to known_hosts without rewriting what is already there.
+/// Refuses to write if the existing file cannot be read.
+fn append_known_host(path: &Path, line: &str) -> std::io::Result<()> {
+    let existing = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e),
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut entry = String::new();
+    if existing.last().is_some_and(|&b| b != b'\n') {
+        entry.push('\n');
+    }
+    entry.push_str(line.trim_end());
+    entry.push('\n');
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?
+        .write_all(entry.as_bytes())
+}
+
 /// Verify SSH host key against known_hosts (prevents MITM)
-fn verify_host_key(sess: &Session, host: &str, port: u16) -> Result<(), String> {
-    let mut known_hosts = sess
-        .known_hosts()
-        .map_err(|e| format!("Failed to initialize known hosts: {}", e))?;
+fn verify_host_key(
+    sess: &Session,
+    host: &str,
+    port: u16,
+    known_hosts_path: Option<&Path>,
+) -> Result<(), String> {
+    let init = || {
+        sess.known_hosts()
+            .map_err(|e| format!("Failed to initialize known hosts: {}", e))
+    };
+    let mut known_hosts = init()?;
 
-    let known_hosts_path = dirs::home_dir().map(|h| h.join(".ssh").join("known_hosts"));
-
-    if let Some(ref path) = known_hosts_path {
-        if path.exists() {
-            let _ = known_hosts.read_file(path, KnownHostFileKind::OpenSSH);
+    if let Some(content) = known_hosts_path.and_then(|p| std::fs::read(p).ok()) {
+        // Line by line: one entry libssh2 cannot parse must not hide the entries after it.
+        for line in String::from_utf8_lossy(&content).lines() {
+            let line = line.trim();
+            if !line.is_empty() && !line.starts_with('#') {
+                let _ = known_hosts.read_str(line, KnownHostFileKind::OpenSSH);
+            }
         }
     }
 
@@ -282,17 +329,29 @@ fn verify_host_key(sess: &Session, host: &str, port: u16) -> Result<(), String> 
             } else {
                 format!("[{}]:{}", host, port)
             };
-            let _ = known_hosts.add(
-                &host_entry,
-                key,
-                &format!("ShellFerry host key for {}:{}", host, port),
-                key_type.into(),
-            );
-            if let Some(ref path) = known_hosts_path {
-                if let Some(parent) = path.parent() {
-                    let _ = std::fs::create_dir_all(parent);
+            if let Some(path) = known_hosts_path {
+                let mut fresh = init()?;
+                let line = fresh
+                    .add(
+                        &host_entry,
+                        key,
+                        &format!("ShellFerry host key for {}:{}", host, port),
+                        key_type.into(),
+                    )
+                    .and_then(|_| fresh.hosts())
+                    .and_then(|hosts| match hosts.first() {
+                        Some(h) => fresh.write_string(h, KnownHostFileKind::OpenSSH),
+                        None => Ok(String::new()),
+                    });
+                match line {
+                    Ok(line) if !line.is_empty() => {
+                        if let Err(e) = append_known_host(path, &line) {
+                            eprintln!("[ShellFerry] could not save host key: {}", e);
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(e) => eprintln!("[ShellFerry] could not save host key: {}", e),
                 }
-                let _ = known_hosts.write_file(path, KnownHostFileKind::OpenSSH);
             }
             Ok(())
         }
@@ -307,43 +366,48 @@ fn verify_host_key(sess: &Session, host: &str, port: u16) -> Result<(), String> 
     }
 }
 
-pub fn connect_ssh(
-    app: AppHandle,
-    manager: &SessionManager,
-    config: SessionConfig,
-) -> Result<String, String> {
-    let session_id = config
-        .id
-        .clone()
-        .unwrap_or_else(|| Uuid::new_v4().to_string());
+/// Connect, verify the host key and authenticate one SSH session.
+/// Also returns a second handle on its socket, used to abort the session on teardown.
+fn open_session(
+    config: &SessionConfig,
+    opts: &ConnectOptions,
+) -> Result<(Session, TcpStream), String> {
+    // Brackets are URL syntax for IPv6 literals, not part of the address.
+    let host = config.host.trim_start_matches('[').trim_end_matches(']');
     let addr = format!("{}:{}", config.host, config.port);
 
-    // 1. Establish TCP Stream with 10s timeout
-    let tcp = TcpStream::connect_timeout(
-        &addr
-            .parse()
-            .or_else(|_| {
-                use std::net::ToSocketAddrs;
-                addr.to_socket_addrs()?
-                    .next()
-                    .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "Host not found"))
-            })
-            .map_err(|e| format!("Failed to resolve or parse address {}: {}", addr, e))?,
-        Duration::from_secs(10),
-    )
-    .map_err(|e| format!("Failed to connect to {}: {}", addr, e))?;
-
+    // 1. Establish TCP Stream with 10s timeout, trying every resolved address
+    let resolved = (host, config.port)
+        .to_socket_addrs()
+        .map_err(|e| format!("Failed to resolve or parse address {}: {}", addr, e))?;
+    let mut last_error = "Host not found".to_string();
+    let mut tcp = None;
+    for candidate in resolved {
+        match TcpStream::connect_timeout(&candidate, Duration::from_secs(10)) {
+            Ok(stream) => {
+                tcp = Some(stream);
+                break;
+            }
+            Err(e) => last_error = e.to_string(),
+        }
+    }
+    let tcp = tcp.ok_or_else(|| format!("Failed to connect to {}: {}", addr, last_error))?;
     tcp.set_nodelay(true).ok();
+    let socket = tcp
+        .try_clone()
+        .map_err(|e| format!("Failed to connect to {}: {}", addr, e))?;
 
     // 2. Init SSH Session
     let mut sess = Session::new().map_err(|e| format!("Failed to init SSH session: {}", e))?;
+    sess.set_timeout(opts.timeout_ms);
     sess.set_tcp_stream(tcp);
-    prefer_known_host_key_algs(&sess, &config.host, config.port);
+    let known_hosts = opts.known_hosts.as_deref();
+    prefer_known_host_key_algs(&sess, host, config.port, known_hosts);
     sess.handshake()
         .map_err(|e| format!("SSH handshake failed: {}", e))?;
 
     // Host key verification (MITM protection)
-    verify_host_key(&sess, &config.host, config.port)?;
+    verify_host_key(&sess, host, config.port, known_hosts)?;
 
     // 3. Authenticate
     match config.auth_type {
@@ -377,6 +441,79 @@ pub fn connect_ssh(
         return Err("Authentication failed: invalid credentials".to_string());
     }
 
+    Ok((sess, socket))
+}
+
+/// Decode PTY output, keeping an incomplete trailing character in `carry` for the next read.
+/// Invalid bytes become U+FFFD and never stall the output.
+fn decode_utf8_chunk(carry: &mut Vec<u8>, chunk: &[u8]) -> String {
+    carry.extend_from_slice(chunk);
+    let mut out = String::new();
+    let mut used = 0;
+    loop {
+        match std::str::from_utf8(&carry[used..]) {
+            Ok(text) => {
+                out.push_str(text);
+                used = carry.len();
+                break;
+            }
+            Err(e) => {
+                let valid = used + e.valid_up_to();
+                out.push_str(&String::from_utf8_lossy(&carry[used..valid]));
+                used = valid;
+                match e.error_len() {
+                    Some(bad) => {
+                        out.push('\u{FFFD}');
+                        used += bad;
+                    }
+                    None => break,
+                }
+            }
+        }
+    }
+    carry.drain(..used);
+    out
+}
+
+/// Resize on the non-blocking session, retrying while libssh2 reports "would block".
+fn resize_channel(channel: &Mutex<ssh2::Channel>, cols: u32, rows: u32) {
+    for _ in 0..400 {
+        let result = channel.lock().request_pty_size(cols, rows, None, None);
+        match result.map_err(std::io::Error::from) {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(e) => {
+                eprintln!("[PTY Writer] PTY resize failed: {}", e);
+                return;
+            }
+        }
+    }
+    eprintln!("[PTY Writer] PTY resize timed out");
+}
+
+pub fn connect_ssh<R: Runtime>(
+    app: AppHandle<R>,
+    manager: &SessionManager,
+    config: SessionConfig,
+) -> Result<String, String> {
+    connect_ssh_with(app, manager, config, &ConnectOptions::default())
+}
+
+pub fn connect_ssh_with<R: Runtime>(
+    app: AppHandle<R>,
+    manager: &SessionManager,
+    config: SessionConfig,
+    opts: &ConnectOptions,
+) -> Result<String, String> {
+    let session_id = config
+        .id
+        .clone()
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+
+    let (sess, shell_socket) = open_session(&config, opts)?;
+
     // 4. Open Interactive PTY Channel
     let mut channel = sess
         .channel_session()
@@ -400,7 +537,10 @@ pub fn connect_ssh(
     let is_alive_reader = is_alive.clone();
     let is_alive_writer = is_alive.clone();
 
-    let (write_tx, mut write_rx) = unbounded_channel::<Vec<u8>>();
+    let torn_down = Arc::new(AtomicBool::new(false));
+    let torn_down_reader = torn_down.clone();
+
+    let (write_tx, mut write_rx) = unbounded_channel::<PtyMsg>();
     let sess_arc = Arc::new(Mutex::new(sess));
 
     // Shared thread-safe channel reference for reading & writing
@@ -413,6 +553,7 @@ pub fn connect_ssh(
     let s_id_reader = session_id.clone();
     thread::spawn(move || {
         let mut buf = [0u8; 8192];
+        let mut carry = Vec::new();
         let event_name = format!("ssh:data:{}", s_id_reader);
         let closed_event = format!("ssh:closed:{}", s_id_reader);
 
@@ -437,8 +578,10 @@ pub fn connect_ssh(
                     thread::sleep(Duration::from_millis(15));
                 }
                 Ok(n) => {
-                    let chunk = String::from_utf8_lossy(&buf[..n]).to_string();
-                    let _ = app_reader.emit(&event_name, chunk);
+                    let chunk = decode_utf8_chunk(&mut carry, &buf[..n]);
+                    if !chunk.is_empty() {
+                        let _ = app_reader.emit(&event_name, chunk);
+                    }
                 }
                 Err(e) => {
                     if e.kind() == std::io::ErrorKind::WouldBlock
@@ -455,47 +598,70 @@ pub fn connect_ssh(
         }
 
         is_alive_reader.store(false, Ordering::SeqCst);
-        let _ = app_reader.emit(&closed_event, ());
+        if !carry.is_empty() {
+            let _ = app_reader.emit(&event_name, String::from_utf8_lossy(&carry).to_string());
+        }
+        // Closed or replaced by the app: a late event would hit the listener of the next connection
+        // that uses this id, so only an unexpected end is reported.
+        if !torn_down_reader.load(Ordering::SeqCst) {
+            let _ = app_reader.emit(&closed_event, ());
+        }
         eprintln!("[PTY Reader] Thread finished for session {}", s_id_reader);
     });
 
     // 6. Spawn PTY Writer Thread
     thread::spawn(move || {
         while is_alive_writer.load(Ordering::SeqCst) {
-            if let Some(bytes) = write_rx.blocking_recv() {
-                let mut chunk = bytes;
-                // Coalesce any already-queued writes to minimize per-packet overhead during key repeats
-                while let Ok(more) = write_rx.try_recv() {
-                    chunk.extend_from_slice(&more);
-                }
+            let Some(mut message) = write_rx.blocking_recv() else {
+                break;
+            };
+            loop {
+                let mut next = None;
+                match message {
+                    PtyMsg::Resize(cols, rows) => resize_channel(&channel_writer, cols, rows),
+                    PtyMsg::Data(mut chunk) => {
+                        // Coalesce already-queued writes to minimize per-packet overhead during key repeats
+                        while let Ok(more) = write_rx.try_recv() {
+                            match more {
+                                PtyMsg::Data(bytes) => chunk.extend_from_slice(&bytes),
+                                other => {
+                                    next = Some(other);
+                                    break;
+                                }
+                            }
+                        }
 
-                let mut written = 0;
-                while written < chunk.len() && is_alive_writer.load(Ordering::SeqCst) {
-                    let write_res = {
-                        let mut ch = channel_writer.lock();
-                        ch.write(&chunk[written..])
-                    };
-                    match write_res {
-                        Ok(n) if n > 0 => {
-                            written += n;
+                        let mut written = 0;
+                        while written < chunk.len() && is_alive_writer.load(Ordering::SeqCst) {
+                            let write_res = {
+                                let mut ch = channel_writer.lock();
+                                ch.write(&chunk[written..])
+                            };
+                            match write_res {
+                                Ok(n) if n > 0 => {
+                                    written += n;
+                                }
+                                Ok(_) => {
+                                    thread::sleep(Duration::from_millis(5));
+                                }
+                                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                                    thread::sleep(Duration::from_millis(5));
+                                }
+                                Err(e) => {
+                                    eprintln!("[PTY Writer] SSH write error: {}", e);
+                                    break;
+                                }
+                            }
                         }
-                        Ok(_) => {
-                            thread::sleep(Duration::from_millis(5));
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                            thread::sleep(Duration::from_millis(5));
-                        }
-                        Err(e) => {
-                            eprintln!("[PTY Writer] SSH write error: {}", e);
-                            break;
-                        }
+                        // NOTE: Do NOT call ch.flush() here. In ssh2 / libssh2, channel.flush()
+                        // invokes libssh2_channel_flush_ex, which discards incoming unread data
+                        // packets and corrupts the receive window, causing remote drops during rapid input.
                     }
                 }
-                // NOTE: Do NOT call ch.flush() here. In ssh2 / libssh2, channel.flush()
-                // invokes libssh2_channel_flush_ex, which discards incoming unread data
-                // packets and corrupts the receive window, causing remote drops during rapid input.
-            } else {
-                break;
+                match next {
+                    Some(queued) => message = queued,
+                    None => break,
+                }
             }
         }
         is_alive_writer.store(false, Ordering::SeqCst);
@@ -510,66 +676,32 @@ pub fn connect_ssh(
             if !is_alive_keepalive.load(Ordering::SeqCst) {
                 break;
             }
-            let s = sess_keepalive.lock();
-            let _ = s.keepalive_send();
+            let sent = sess_keepalive.lock().keepalive_send();
+            if let Err(e) = sent {
+                // Only a real socket failure gets here; the reader then reports ssh:closed once.
+                eprintln!("[ShellFerry] keepalive failed, closing session: {}", e);
+                is_alive_keepalive.store(false, Ordering::SeqCst);
+            }
         }
     });
 
-    // Helper to connect an isolated SSH session for SFTP
-    let (sftp_sess_opt, sftp_init_error) = match (|| -> Result<(Session, ssh2::Sftp), String> {
-        let sftp_tcp = TcpStream::connect_timeout(
-            &addr
-                .parse()
-                .or_else(|_| {
-                    use std::net::ToSocketAddrs;
-                    addr.to_socket_addrs()?
-                        .next()
-                        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "Host not found"))
-                })
-                .map_err(|e| format!("{}", e))?,
-            Duration::from_secs(10),
-        )
-        .map_err(|e| format!("{}", e))?;
-
-        sftp_tcp.set_nodelay(true).ok();
-
-        let mut sftp_sess = Session::new().map_err(|e| format!("{}", e))?;
-        sftp_sess.set_tcp_stream(sftp_tcp);
-        prefer_known_host_key_algs(&sftp_sess, &config.host, config.port);
-        sftp_sess.handshake().map_err(|e| format!("{}", e))?;
-        verify_host_key(&sftp_sess, &config.host, config.port)?;
-
-        match config.auth_type {
-            AuthType::Password => {
-                let pass = config.password.as_deref().unwrap_or("");
-                sftp_sess.userauth_password(&config.username, pass)
-                    .map_err(|e| format!("{}", e))?;
-            }
-            AuthType::Key => {
-                let key_path_str = config.private_key_path.as_deref().unwrap_or("");
-                let key_path = Path::new(key_path_str);
-                authenticate_pubkey(
-                    &sftp_sess,
-                    &config.username,
-                    key_path,
-                    config.passphrase.as_deref(),
-                )?;
-            }
+    // Connect an isolated SSH session for SFTP
+    let sftp_result = open_session(&config, opts).and_then(|(sftp_sess, socket)| {
+        let sftp = sftp_sess.sftp().map_err(|e| e.to_string())?;
+        Ok((sftp_sess, sftp, socket))
+    });
+    let mut sockets = vec![shell_socket];
+    let (sftp_session, sftp, sftp_error) = match sftp_result {
+        Ok((sftp_sess, sftp, socket)) => {
+            sockets.push(socket);
+            let sftp = Arc::new(Mutex::new(sftp));
+            spawn_sftp_heartbeat(Arc::downgrade(&sftp), is_alive.clone());
+            (Some(Arc::new(Mutex::new(sftp_sess))), Some(sftp), None)
         }
-
-        let sftp_handle = sftp_sess.sftp().map_err(|e| format!("{}", e))?;
-        Ok((sftp_sess, sftp_handle))
-    })() {
-        Ok((s, sftp)) => (Some((Arc::new(Mutex::new(s)), Arc::new(Mutex::new(sftp)))), None),
         Err(e) => {
             eprintln!("[ShellFerry] SFTP initialization skipped/failed: {}", e);
-            (None, Some(e))
+            (None, None, Some(e))
         }
-    };
-
-    let (sftp_session, sftp) = match sftp_sess_opt {
-        Some((s, sftp)) => (Some(s), Some(sftp)),
-        None => (None, None),
     };
 
     // 7. Store Active Session in Manager
@@ -580,14 +712,37 @@ pub fn connect_ssh(
         channel: channel_arc,
         sftp_session,
         sftp,
-        sftp_error: sftp_init_error,
+        sftp_error,
         pty_write_tx: Some(write_tx),
         is_alive,
+        torn_down,
+        sockets,
+        transfer_channels: Default::default(),
     };
 
     manager.insert_session(active_session);
 
     Ok(session_id)
+}
+
+/// Keeps idle VPN/NAT paths to the SFTP session alive with a tiny request every 15s.
+/// A request is used instead of libssh2 keepalive, which would shorten `SSH_TIMEOUT_MS`.
+fn spawn_sftp_heartbeat(sftp: Weak<Mutex<ssh2::Sftp>>, is_alive: Arc<AtomicBool>) {
+    thread::spawn(move || {
+        for second in 1u64.. {
+            thread::sleep(Duration::from_secs(1));
+            if !is_alive.load(Ordering::SeqCst) {
+                break;
+            }
+            let Some(sftp) = sftp.upgrade() else { break };
+            if second % 15 == 0 {
+                // Busy means there is traffic already.
+                if let Some(sftp) = sftp.try_lock() {
+                    let _ = sftp.realpath(Path::new("."));
+                }
+            }
+        }
+    });
 }
 
 pub fn write_ssh(manager: &SessionManager, session_id: &str, data: &[u8]) -> Result<(), String> {
@@ -596,7 +751,7 @@ pub fn write_ssh(manager: &SessionManager, session_id: &str, data: &[u8]) -> Res
         .ok_or_else(|| format!("Session {} not found", session_id))?;
 
     if let Some(ref tx) = session.pty_write_tx {
-        tx.send(data.to_vec())
+        tx.send(PtyMsg::Data(data.to_vec()))
             .map_err(|e| format!("Failed to send data to PTY writer: {}", e))?;
         Ok(())
     } else {
@@ -604,29 +759,22 @@ pub fn write_ssh(manager: &SessionManager, session_id: &str, data: &[u8]) -> Res
     }
 }
 
+/// Only queues the new size, so it is safe on the main thread.
 pub fn resize_pty(manager: &SessionManager, session_id: &str, cols: u32, rows: u32) -> Result<(), String> {
     let active = manager
         .get_session(session_id)
         .ok_or_else(|| format!("Session {} not found", session_id))?;
 
-    let sess = active.session.lock();
-    sess.set_blocking(true);
-    let mut ch = active.channel.lock();
-    let res = ch.request_pty_size(cols, rows, None, None)
-        .map_err(|e| format!("PTY resize failed: {}", e));
-    sess.set_blocking(false);
-    res
+    active
+        .pty_write_tx
+        .as_ref()
+        .ok_or_else(|| "No active PTY writer channel for this session".to_string())?
+        .send(PtyMsg::Resize(cols, rows))
+        .map_err(|e| format!("PTY resize failed: {}", e))
 }
 
 pub fn disconnect_ssh(manager: &SessionManager, session_id: &str) -> Result<(), String> {
-    if let Some(session) = manager.remove_session(session_id) {
-        session.is_alive.store(false, Ordering::SeqCst);
-        let sess_lock = session.session.lock();
-        let _ = sess_lock.disconnect(None, "User disconnected", None);
-        if let Some(ref sftp_sess) = session.sftp_session {
-            let sftp_lock = sftp_sess.lock();
-            let _ = sftp_lock.disconnect(None, "User disconnected", None);
-        }
+    if manager.close_session(session_id) {
         Ok(())
     } else {
         Err(format!("Session {} not found", session_id))
@@ -637,6 +785,46 @@ pub fn disconnect_ssh(manager: &SessionManager, session_id: &str) -> Result<(), 
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn utf8_split_across_reads_is_reassembled() {
+        let bytes = "héllo ─ 🚀".as_bytes();
+        for split in 0..=bytes.len() {
+            let mut carry = Vec::new();
+            let mut out = decode_utf8_chunk(&mut carry, &bytes[..split]);
+            out += &decode_utf8_chunk(&mut carry, &bytes[split..]);
+            assert_eq!(out, "héllo ─ 🚀", "split at {split}");
+            assert!(carry.is_empty());
+        }
+    }
+
+    #[test]
+    fn invalid_utf8_is_replaced_without_stalling() {
+        let mut carry = Vec::new();
+        assert_eq!(decode_utf8_chunk(&mut carry, b"a\xffb\xfe"), "a\u{FFFD}b\u{FFFD}");
+        assert!(carry.is_empty());
+        // A truncated character followed by ASCII is invalid, not pending.
+        assert_eq!(decode_utf8_chunk(&mut carry, b"\xe2\x94"), "");
+        assert_eq!(decode_utf8_chunk(&mut carry, b"x"), "\u{FFFD}x");
+    }
+
+    #[test]
+    fn known_hosts_append_keeps_existing_content() {
+        let dir = std::env::temp_dir().join(format!("shellferry-kh-{}", Uuid::new_v4()));
+        let path = dir.join("known_hosts");
+        append_known_host(&path, "a ssh-rsa AAAA\n").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "a ssh-rsa AAAA\n");
+
+        // Comments, markers and unparseable lines stay; a missing newline is added.
+        let old = "# mine\n@revoked * ssh-rsa BBBB\ngarbage";
+        fs::write(&path, old).unwrap();
+        append_known_host(&path, "b ssh-rsa CCCC").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), format!("{old}\nb ssh-rsa CCCC\n"));
+
+        // Unreadable (a directory here): nothing is written.
+        assert!(append_known_host(&dir, "c ssh-rsa DDDD").is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn test_resolve_public_key_path_direct_pub() {

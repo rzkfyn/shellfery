@@ -271,7 +271,7 @@ describe('ChangelogModal', () => {
         element,
         (n) => n.type === 'button' && n.props && n.props['data-tag'] === 'v0.7.2'
       );
-      expect(v72Btn.props.className).toContain('bg-white/10');
+      expect(v72Btn.props.className).toContain('bg-surface');
     });
 
     it('falls back to releases[0] when selectedReleaseTag does not match any release', () => {
@@ -442,7 +442,7 @@ describe('ChangelogModal', () => {
       expect(mockCloseChangelog).toHaveBeenCalledTimes(1);
     });
 
-    it('calls closeChangelog on backdrop click', () => {
+    it('delegates backdrop click dismissal and Escape cancel to Dialog', () => {
       const mockCloseChangelog = vi.fn();
       useUpdateStore.setState({
         isChangelogOpen: true,
@@ -452,16 +452,12 @@ describe('ChangelogModal', () => {
       });
 
       const element = ChangelogModal({}) as React.ReactElement<any>;
-      const backdropEvent = {
-        target: 'backdrop-container',
-        currentTarget: 'backdrop-container',
-      };
-      element.props.onClick(backdropEvent);
-
-      expect(mockCloseChangelog).toHaveBeenCalledTimes(1);
+      expect(element.props.isOpen).toBe(true);
+      expect(element.props.onClose).toBe(mockCloseChangelog);
+      expect(element.props.dismissible).not.toBe(false);
     });
 
-    it('stops propagation when clicking on modal card', () => {
+    it('passes ariaLabel Changelog to Dialog', () => {
       useUpdateStore.setState({
         isChangelogOpen: true,
         releases: mockReleases,
@@ -469,36 +465,7 @@ describe('ChangelogModal', () => {
       });
 
       const element = ChangelogModal({}) as React.ReactElement<any>;
-      const modalCard = element.props.children;
-      const stopProp = vi.fn();
-
-      modalCard.props.onClick({ stopPropagation: stopProp });
-      expect(stopProp).toHaveBeenCalledTimes(1);
-    });
-
-    it('registers Escape key listener and calls closeChangelog when Escape is pressed', () => {
-      const mockCloseChangelog = vi.fn();
-      useUpdateStore.setState({
-        isChangelogOpen: true,
-        releases: mockReleases,
-        selectedReleaseTag: 'v0.7.2',
-        closeChangelog: mockCloseChangelog,
-      });
-
-      ChangelogModal({});
-      expect(mockAddEventListener).toHaveBeenCalledWith('keydown', expect.any(Function));
-
-      const keydownCall = mockAddEventListener.mock.calls.find((c) => c[0] === 'keydown');
-      expect(keydownCall).toBeDefined();
-      const handler = keydownCall![1];
-
-      // Non-Escape does nothing
-      handler({ key: 'Enter' });
-      expect(mockCloseChangelog).not.toHaveBeenCalled();
-
-      // Escape triggers close
-      handler({ key: 'Escape' });
-      expect(mockCloseChangelog).toHaveBeenCalledTimes(1);
+      expect(element.props.ariaLabel).toBe('Changelog');
     });
 
     it('calls fetchReleases(true) when Check for Updates button is clicked', () => {
@@ -553,19 +520,17 @@ describe('ChangelogModal', () => {
       );
     });
 
-    it('cleans up keydown listener when effect cleans up', () => {
+    it('renders native dialog element when open', () => {
       useUpdateStore.setState({
         isChangelogOpen: true,
         releases: mockReleases,
         selectedReleaseTag: 'v0.7.2',
       });
 
-      ChangelogModal({});
-      expect(mockAddEventListener).toHaveBeenCalledWith('keydown', expect.any(Function));
-
-      // Execute cleanups
-      effectCleanups.forEach((c) => c());
-      expect(mockRemoveEventListener).toHaveBeenCalledWith('keydown', expect.any(Function));
+      const html = renderToStaticMarkup(ChangelogModal({}) as React.ReactElement<any>);
+      expect(html).toContain('<dialog');
+      expect(html).toContain('role="dialog"');
+      expect(html).toContain('aria-modal="true"');
     });
 
     it('applies active styling to selected release in sidebar and inactive to others', () => {
@@ -586,8 +551,8 @@ describe('ChangelogModal', () => {
         (n) => n.type === 'button' && n.props && n.props['data-tag'] === 'v0.7.1'
       );
 
-      expect(selectedBtn.props.className).toContain('bg-white/10');
-      expect(selectedBtn.props.className).toContain('border-indigo-500/40');
+      expect(selectedBtn.props.className).toContain('bg-surface');
+      expect(selectedBtn.props.className).toContain('border-indigo-500/50');
       expect(inactiveBtn.props.className).toContain('bg-transparent');
       expect(inactiveBtn.props.className).toContain('border-transparent');
     });

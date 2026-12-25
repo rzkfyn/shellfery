@@ -22,6 +22,13 @@ import {
   KeyboardSelectionState,
 } from './terminalSelection';
 
+export function shouldSyncResizeAfterReconnect(
+  previousStatus: string | undefined,
+  nextStatus: string | undefined
+): boolean {
+  return previousStatus === 'reconnecting' && nextStatus === 'connected';
+}
+
 export function useTerminalSession(
   sessionId: string | null,
   onTriggerSearch?: () => void,
@@ -297,6 +304,7 @@ export function useTerminalSession(
 
     // 3. Attach to session stream registry:
     //    replays all buffered data and streams live data.
+    //    Note: sessionStore is the single owner of ssh:closed and session status.
     const { buffered } = attachTerminalSubscriber(sessionId, (chunk) => {
       term.write(chunk);
     });
@@ -304,16 +312,6 @@ export function useTerminalSession(
     if (buffered.length > 0) {
       term.write(buffered.join(''));
     }
-
-    let unlistenClosed: (() => void) | null = null;
-    tauriApi
-      .onSshClosed(sessionId, () => {
-        term.writeln('\r\n\x1b[31m[Session closed by remote host]\x1b[0m\r\n');
-        useSessionStore.getState().markSessionClosed(sessionId);
-      })
-      .then((unlisten) => {
-        unlistenClosed = unlisten;
-      });
 
     // 4. Resize handling — notify SSH server of actual terminal size
     const sendResize = () => {
@@ -362,13 +360,32 @@ export function useTerminalSession(
       onDataDisposable.dispose();
       searchResultsDisposable.dispose();
       detachTerminalSubscriber(sessionId);
-      if (unlistenClosed) unlistenClosed();
       term.dispose();
       terminalRef.current = null;
       fitAddonRef.current = null;
       searchAddonRef.current = null;
     };
   }, [sessionId]);
+
+  // Re-send current cols/rows once a reconnect succeeds (backend opens a fresh 80x24 PTY)
+  const sessionStatus = useSessionStore(
+    (s) => s.activeSessions.find((x) => x.id === sessionId)?.status
+  );
+  const prevStatusRef = useRef(sessionStatus);
+  useEffect(() => {
+    const prev = prevStatusRef.current;
+    prevStatusRef.current = sessionStatus;
+    if (shouldSyncResizeAfterReconnect(prev, sessionStatus) && sessionId) {
+      const term = terminalRef.current;
+      if (!term) return;
+      try {
+        fitAddonRef.current?.fit();
+      } catch {}
+      if (term.cols > 0 && term.rows > 0) {
+        tauriApi.sshResizePty(sessionId, term.cols, term.rows).catch(() => {});
+      }
+    }
+  }, [sessionId, sessionStatus]);
 
   // Re-fit xterm when view mode changes (e.g. from hidden sftp to split/terminal)
   const viewMode = useSessionStore((s) => s.viewMode);

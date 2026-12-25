@@ -130,28 +130,29 @@ export const TerminalSearchBar: React.FC<TerminalSearchBarProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="absolute top-2 right-4 z-40 flex items-center gap-1.5 rounded-lg bg-[#181824]/95 backdrop-blur-md border border-[#2a2b38] px-2.5 py-1.5 shadow-2xl text-xs text-slate-200 animate-in fade-in zoom-in-95 duration-100 select-none">
+    <div className="absolute top-2 right-4 z-40 flex items-center gap-1.5 rounded-lg bg-surface-subtle/95 backdrop-blur-md border border-line px-2.5 py-1.5 shadow-2xl text-xs text-slate-200 select-none">
       {/* Search Input Box */}
       <div className="relative flex items-center">
-        <Search className="absolute left-2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+        <Search className="absolute left-2 h-3.5 w-3.5 text-slate-400 pointer-events-none" aria-hidden="true" />
         <input
           ref={inputRef}
           type="text"
+          aria-label="Find in terminal"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Find in terminal..."
-          className={`w-48 sm:w-60 rounded bg-[#11111a] border pl-7 pr-16 py-1 text-xs text-white placeholder-slate-500 outline-none font-mono ${
+          className={`w-44 sm:w-60 rounded bg-app border pl-7 pr-16 py-1 text-xs text-white placeholder-slate-400 outline-none font-mono focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${
             regex && !isRegexValid
               ? 'border-rose-500/80 focus:border-rose-500'
-              : 'border-[#2a2b38] focus:border-indigo-500/80'
+              : 'border-line focus:border-indigo-500/80'
           }`}
         />
 
         {/* Result match counter badge */}
         {query && (
           <span
-            className={`absolute right-2 text-[10.5px] font-mono pointer-events-none ${
+            className={`absolute right-2 text-[11px] font-mono pointer-events-none ${
               regex && !isRegexValid ? 'text-rose-400 font-medium' : 'text-slate-400'
             }`}
           >
@@ -168,35 +169,39 @@ export const TerminalSearchBar: React.FC<TerminalSearchBarProps> = ({
       <div className="flex items-center gap-0.5">
         <button
           type="button"
+          aria-label="Previous match"
           onClick={handlePrev}
           disabled={!query}
-          className="p-1 rounded text-slate-400 hover:text-white hover:bg-[#252538] disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+          className="p-1 rounded text-slate-300 hover:text-white hover:bg-surface-hover disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/80"
           title="Previous Match (Shift+Enter)"
         >
           <ChevronUp className="h-3.5 w-3.5" />
         </button>
         <button
           type="button"
+          aria-label="Next match"
           onClick={handleNext}
           disabled={!query}
-          className="p-1 rounded text-slate-400 hover:text-white hover:bg-[#252538] disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+          className="p-1 rounded text-slate-300 hover:text-white hover:bg-surface-hover disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/80"
           title="Next Match (Enter)"
         >
           <ChevronDown className="h-3.5 w-3.5" />
         </button>
       </div>
 
-      <div className="h-3.5 w-px bg-[#2a2b38] mx-0.5" />
+      <div className="h-3.5 w-px bg-line mx-0.5" />
 
       {/* Option Toggles: Match Case, Match Whole Word, Regex */}
-      <div className="flex items-center gap-0.5 font-mono text-[10px]">
+      <div className="flex items-center gap-0.5 font-mono text-[11px]">
         <button
           type="button"
+          aria-pressed={caseSensitive}
+          aria-label="Match case"
           onClick={() => setCaseSensitive(!caseSensitive)}
-          className={`px-1.5 py-0.5 rounded border transition-colors cursor-pointer ${
+          className={`px-1.5 py-0.5 rounded border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/80 ${
             caseSensitive
               ? 'bg-indigo-600 border-indigo-500 text-white font-semibold'
-              : 'border-transparent text-slate-400 hover:text-white hover:bg-[#252538]'
+              : 'border-transparent text-slate-300 hover:text-white hover:bg-surface-hover'
           }`}
           title="Match Case (Aa)"
         >
@@ -204,11 +209,13 @@ export const TerminalSearchBar: React.FC<TerminalSearchBarProps> = ({
         </button>
         <button
           type="button"
+          aria-pressed={wholeWord}
+          aria-label="Match whole word"
           onClick={() => setWholeWord(!wholeWord)}
-          className={`px-1.5 py-0.5 rounded border transition-colors cursor-pointer ${
+          className={`px-1.5 py-0.5 rounded border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/80 ${
             wholeWord
               ? 'bg-indigo-600 border-indigo-500 text-white font-semibold'
-              : 'border-transparent text-slate-400 hover:text-white hover:bg-[#252538]'
+              : 'border-transparent text-slate-300 hover:text-white hover:bg-surface-hover'
           }`}
           title="Match Whole Word (\b)"
         >
@@ -216,11 +223,13 @@ export const TerminalSearchBar: React.FC<TerminalSearchBarProps> = ({
         </button>
         <button
           type="button"
+          aria-pressed={regex}
+          aria-label="Use regular expression"
           onClick={() => setRegex(!regex)}
-          className={`px-1.5 py-0.5 rounded border transition-colors cursor-pointer ${
+          className={`px-1.5 py-0.5 rounded border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/80 ${
             regex
               ? 'bg-indigo-600 border-indigo-500 text-white font-semibold'
-              : 'border-transparent text-slate-400 hover:text-white hover:bg-[#252538]'
+              : 'border-transparent text-slate-300 hover:text-white hover:bg-surface-hover'
           }`}
           title="Use Regular Expression (.*)"
         >
@@ -228,13 +237,14 @@ export const TerminalSearchBar: React.FC<TerminalSearchBarProps> = ({
         </button>
       </div>
 
-      <div className="h-3.5 w-px bg-[#2a2b38] mx-0.5" />
+      <div className="h-3.5 w-px bg-line mx-0.5" />
 
       {/* Close button */}
       <button
         type="button"
+        aria-label="Close search"
         onClick={onClose}
-        className="p-1 rounded text-slate-400 hover:text-white hover:bg-[#252538] transition-colors cursor-pointer"
+        className="p-1 rounded text-slate-300 hover:text-white hover:bg-surface-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/80"
         title="Close Search (Escape)"
       >
         <X className="h-3.5 w-3.5" />

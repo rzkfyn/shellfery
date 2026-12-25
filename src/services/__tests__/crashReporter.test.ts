@@ -2,22 +2,33 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   sanitizeCrashData,
   sanitizeObject,
+  redactHosts,
   reportCrash,
   clearReportCache,
   CRASHPULSE_ENDPOINT,
   DEFAULT_PROJECT_KEY,
 } from '../crashReporter';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { useSavedConnectionStore } from '../../stores/savedConnectionStore';
+import { PRIVACY_STORAGE_KEY } from '../../components/Modal/PrivacyConsentModal';
 
 describe('crashReporter', () => {
   beforeEach(() => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => stored.get(k) ?? null,
+      setItem: (k: string, v: string) => void stored.set(k, v),
+      removeItem: (k: string) => void stored.delete(k),
+    });
     clearReportCache();
     useSettingsStore.getState().resetSettings();
+    localStorage.setItem(PRIVACY_STORAGE_KEY, 'acknowledged');
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
     clearReportCache();
+    vi.unstubAllGlobals();
   });
 
   describe('sanitizeCrashData', () => {
@@ -82,6 +93,41 @@ describe('crashReporter', () => {
     });
   });
 
+  describe('hostname redaction', () => {
+    const clean = (text: string) => redactHosts(sanitizeCrashData(text));
+
+    it('strips user@host and host:port', () => {
+      expect(clean('Failed to connect to vps.example.com:22: refused')).toBe(
+        'Failed to connect to [HOST]:22: refused'
+      );
+      expect(clean('login deploy@build-box failed')).toBe('login [USER]@[HOST] failed');
+      expect(clean('login root@10.0.0.1 failed')).toBe('login [USER]@[HOST] failed');
+    });
+
+    it('strips saved hosts anywhere in the text', () => {
+      useSavedConnectionStore.setState({ connections: [{ host: 'vps.example.com' } as any] });
+      try {
+        expect(clean('Host key changed for VPS.example.com.')).toBe('Host key changed for [HOST].');
+      } finally {
+        useSavedConnectionStore.setState({ connections: [] });
+      }
+    });
+
+    it('keeps stack traces readable', () => {
+      const stack = [
+        'TypeError: x is not a function',
+        '    at Object.onClick (http://tauri.localhost/assets/index-Ab1.js:10:42)',
+        'render@http://tauri.localhost/assets/index-Ab1.js:7:1',
+        'src/App.tsx:12 react@19.0.0',
+      ].join('\n');
+      expect(clean(stack)).toBe(stack);
+    });
+
+    it('leaves a contact email in manual bug reports alone', () => {
+      expect(sanitizeCrashData('me@example.com')).toBe('me@example.com');
+    });
+  });
+
   describe('sanitizeObject', () => {
     it('recursively sanitizes nested metadata', () => {
       const raw = {
@@ -106,6 +152,7 @@ describe('crashReporter', () => {
       const success = reportCrash({
         message: 'Something crashed at C:\\Users\\Alice\\app.js',
         level: 'error',
+        extra: { reason: 'Failed to connect to vps.example.com:22' },
       });
 
       expect(success).toBe(true);
@@ -119,6 +166,7 @@ describe('crashReporter', () => {
 
       const parsedBody = JSON.parse(requestInit.body as string);
       expect(parsedBody.message).toBe('Something crashed at C:\\Users\\[USER]\\app.js');
+      expect(parsedBody.extra.reason).toBe('Failed to connect to [HOST]:22');
       expect(parsedBody.level).toBe('error');
     });
 
@@ -133,6 +181,14 @@ describe('crashReporter', () => {
       const second = reportCrash({ message: 'Repeated error message', level: 'error' });
       expect(second).toBe(false);
       expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends nothing before the privacy dialog is answered', () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+      localStorage.removeItem(PRIVACY_STORAGE_KEY);
+
+      expect(reportCrash({ message: 'Crash before consent', level: 'error' })).toBe(false);
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
 
     it('respects sendCrashReports user setting opt-out', () => {

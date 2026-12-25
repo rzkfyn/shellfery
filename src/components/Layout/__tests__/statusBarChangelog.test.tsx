@@ -177,7 +177,10 @@ describe('StatusBar and Settings Changelog Triggers', () => {
     });
 
     const { tree } = renderSettingsModal();
-    const changelogBtn = findElement(tree, (n) =>
+    const aboutTab = findElement(tree, (n) => typeof n.type === 'function' && n.type.name === 'AboutTab');
+    expect(aboutTab).toBeTruthy();
+    const aboutTree = aboutTab.type(aboutTab.props);
+    const changelogBtn = findElement(aboutTree, (n) =>
       n.type === 'button' && JSON.stringify(n.props?.children).includes('Changelog')
     );
 

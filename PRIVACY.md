@@ -55,6 +55,8 @@ Before diagnostic payloads leave your machine, the `sanitizeCrashData` pipeline 
 [Sanitized Diagnostic Payload] ──► Dispatched to CrashPulse
 ```
 
+Automatic crash reports also have SSH hostnames removed: hosts from your saved or active connections, `user@host` and `host:port`.
+
 You can inspect the exact sanitization implementation in [`src/services/crashReporter.ts`](./src/services/crashReporter.ts).
 
 ---
@@ -76,6 +78,8 @@ You maintain complete control over diagnostic telemetry at all times:
 1. **First-Launch Consent**: On first launch, ShellFerry presents a transparent **Privacy & Diagnostic Telemetry** modal allowing you to choose between:
    - *Allow Diagnostic Reports (Recommended)*
    - *Disable Diagnostics*
+
+   No crash report is sent until you have made this choice.
 2. **Settings Toggle**: You can enable or disable diagnostic reporting at any time:
    - Open **Settings** (Click the Gear icon or press `Cmd+,` / `Ctrl+,`).
    - Navigate to **Security & Vault**.

@@ -97,7 +97,7 @@ export const PathBreadcrumb: React.FC<PathBreadcrumbProps> = ({
           }
         }
       }}
-      className="flex h-[28px] items-center gap-1 border-b border-[#2a2b38] bg-[#171724] px-2 text-xs text-slate-300 select-none shrink-0"
+      className="@container flex h-[28px] items-center gap-1 border-b border-line bg-surface-subtle px-2 text-xs text-slate-300 select-none shrink-0"
     >
       {/* Navigation History Controls */}
       <div className="flex items-center gap-0.5 shrink-0">
@@ -105,8 +105,9 @@ export const PathBreadcrumb: React.FC<PathBreadcrumbProps> = ({
           type="button"
           disabled={!canGoBack}
           onClick={onGoBack}
-          className="p-1 rounded text-slate-400 hover:text-white hover:bg-[#252538] disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-colors"
+          className="@max-[260px]:hidden p-1 rounded text-slate-400 hover:text-white hover:bg-surface-hover disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-colors"
           title="Back (Alt+Left or Mouse 4)"
+          aria-label="Back (Alt+Left or Mouse 4)"
         >
           <ArrowLeft className="h-3 w-3" />
         </button>
@@ -114,16 +115,18 @@ export const PathBreadcrumb: React.FC<PathBreadcrumbProps> = ({
           type="button"
           disabled={!canGoForward}
           onClick={onGoForward}
-          className="p-1 rounded text-slate-400 hover:text-white hover:bg-[#252538] disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-colors"
+          className="@max-[260px]:hidden p-1 rounded text-slate-400 hover:text-white hover:bg-surface-hover disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent transition-colors"
           title="Forward (Alt+Right or Mouse 5)"
+          aria-label="Forward (Alt+Right or Mouse 5)"
         >
           <ArrowRight className="h-3 w-3" />
         </button>
         <button
           type="button"
           onClick={handleParent}
-          className="p-1 rounded text-slate-400 hover:text-white hover:bg-[#252538] transition-colors"
+          className="p-1 rounded text-slate-400 hover:text-white hover:bg-surface-hover transition-colors"
           title="Up one directory level (Alt+Up)"
+          aria-label="Up one directory level (Alt+Up)"
         >
           <FolderUp className="h-3 w-3" />
         </button>
@@ -148,8 +151,9 @@ export const PathBreadcrumb: React.FC<PathBreadcrumbProps> = ({
                 e.stopPropagation();
                 onNavigate(isRemote ? '.' : '/');
               }}
-              className="p-1 text-slate-400 hover:text-slate-100 rounded hover:bg-[#252538] transition-colors"
+              className="p-1 text-slate-400 hover:text-slate-100 rounded hover:bg-surface-hover transition-colors"
               title="Root directory"
+              aria-label="Root directory"
             >
               <Home className="h-3 w-3" />
             </button>
@@ -177,10 +181,10 @@ export const PathBreadcrumb: React.FC<PathBreadcrumbProps> = ({
                       e.stopPropagation();
                       onNavigate(currentSubPath);
                     }}
-                    className={`truncate max-w-[140px] px-1.5 py-0.5 rounded text-[11px] font-sans transition-colors ${
+                    className={`truncate max-w-[140px] px-1.5 py-0.5 rounded text-xs font-sans transition-colors ${
                       isLast
                         ? 'text-indigo-300 font-medium bg-indigo-500/10'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-[#252538]'
+                        : 'text-slate-400 hover:text-slate-200 hover:bg-surface-hover'
                     }`}
                     title={part}
                   >
@@ -213,7 +217,7 @@ export const PathBreadcrumb: React.FC<PathBreadcrumbProps> = ({
               }
             }}
             spellCheck={false}
-            className="w-full bg-[#11111a] border border-[#2a2b38] focus:border-indigo-500/80 px-2 py-0.5 rounded text-[11px] font-mono text-slate-200 outline-none transition-colors"
+            className="w-full bg-app border border-line focus:border-indigo-500/80 px-2 py-0.5 rounded text-xs font-mono text-slate-200 outline-none transition-colors"
             placeholder={isRemote ? '/remote/path' : 'C:\\local\\path'}
           />
         )}
@@ -224,8 +228,9 @@ export const PathBreadcrumb: React.FC<PathBreadcrumbProps> = ({
         <button
           type="button"
           onClick={handleCopy}
-          className="p-1 rounded text-slate-400 hover:text-white hover:bg-[#252538] transition-colors cursor-pointer"
+          className="@max-[260px]:hidden p-1 rounded text-slate-400 hover:text-white hover:bg-surface-hover transition-colors cursor-pointer"
           title="Copy path to clipboard"
+          aria-label="Copy path to clipboard"
         >
           {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
         </button>
@@ -233,10 +238,11 @@ export const PathBreadcrumb: React.FC<PathBreadcrumbProps> = ({
         <button
           type="button"
           onClick={() => setShowBreadcrumbs(!showBreadcrumbs)}
-          className={`p-1 rounded transition-colors cursor-pointer ${
-            showBreadcrumbs ? 'bg-indigo-600/30 text-indigo-300' : 'text-slate-400 hover:text-white hover:bg-[#252538]'
+          className={`@max-[260px]:hidden p-1 rounded transition-colors cursor-pointer ${
+            showBreadcrumbs ? 'bg-indigo-600/30 text-indigo-300' : 'text-slate-400 hover:text-white hover:bg-surface-hover'
           }`}
           title={showBreadcrumbs ? 'Switch to raw path' : 'Switch to breadcrumb segments'}
+          aria-label={showBreadcrumbs ? 'Switch to raw path' : 'Switch to breadcrumb segments'}
         >
           <SlidersHorizontal className="h-3 w-3" />
         </button>
@@ -244,8 +250,9 @@ export const PathBreadcrumb: React.FC<PathBreadcrumbProps> = ({
         <button
           type="button"
           onClick={onRefresh}
-          className="p-1 rounded text-slate-400 hover:text-white hover:bg-[#252538] transition-colors cursor-pointer"
+          className="p-1 rounded text-slate-400 hover:text-white hover:bg-surface-hover transition-colors cursor-pointer"
           title="Refresh directory (F5)"
+          aria-label="Refresh directory (F5)"
         >
           <RefreshCw className="h-3 w-3" />
         </button>

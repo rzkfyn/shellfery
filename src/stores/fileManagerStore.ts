@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { FileEntry } from '../types';
 import { tauriApi } from '../services/tauri';
+import { pruneSelection } from '../utils/selection';
+import { useSessionStore } from './sessionStore';
 
 interface PaneState {
   currentPath: string;
@@ -18,6 +20,8 @@ interface PaneState {
 interface FileManagerState {
   local: PaneState;
   remote: PaneState;
+  /** Session whose files the remote pane shows. */
+  remoteSessionId: string | null;
   remotePathBySession: Record<string, string>;
 
   setLocalSelected: (paths: string[]) => void;
@@ -44,9 +48,13 @@ const initialPaneState: PaneState = {
   selectedPaths: [],
 };
 
+// Only the newest remote listing may update the pane.
+let remoteRequest = 0;
+
 export const useFileManagerStore = create<FileManagerState>((set) => ({
   local: { ...initialPaneState },
   remote: { ...initialPaneState },
+  remoteSessionId: null,
   remotePathBySession: {},
 
   clearSessionRemotePath: (sessionId) =>
@@ -86,6 +94,7 @@ export const useFileManagerStore = create<FileManagerState>((set) => ({
             history: newHistory,
             historyIndex: newIndex,
             entries: append ? [...state.local.entries, ...res.entries] : res.entries,
+            selectedPaths: append ? state.local.selectedPaths : pruneSelection(state.local.selectedPaths, res.entries),
             total: res.total,
             offset: res.offset,
             hasMore: res.hasMore,
@@ -105,12 +114,28 @@ export const useFileManagerStore = create<FileManagerState>((set) => ({
   },
 
   loadRemoteDir: async (sessionId, path, offset = 0, append = false, addToHistory = true) => {
+    // One pane serves all sessions: a refresh for a background session must not replace what is
+    // shown, or the user would act on one server while looking at the files of another.
+    const { currentSessionId } = useSessionStore.getState();
+    if (currentSessionId && currentSessionId !== sessionId) return;
+
+    const request = ++remoteRequest;
     set((state) => ({
-      remote: { ...state.remote, isLoading: true, error: null },
+      remoteSessionId: sessionId,
+      remote: {
+        ...(state.remoteSessionId === sessionId ? state.remote : { ...initialPaneState, currentPath: path }),
+        isLoading: true,
+        error: null,
+      },
     }));
+    const isStale = () => {
+      const current = useSessionStore.getState().currentSessionId;
+      return request !== remoteRequest || Boolean(current && current !== sessionId);
+    };
 
     try {
       const res = await tauriApi.sftpListDir(sessionId, path, offset, 100);
+      if (isStale()) return;
       set((state) => {
         let newHistory = state.remote.history;
         let newIndex = state.remote.historyIndex;
@@ -130,6 +155,7 @@ export const useFileManagerStore = create<FileManagerState>((set) => ({
             history: newHistory,
             historyIndex: newIndex,
             entries: append ? [...state.remote.entries, ...res.entries] : res.entries,
+            selectedPaths: append ? state.remote.selectedPaths : pruneSelection(state.remote.selectedPaths, res.entries),
             total: res.total,
             offset: res.offset,
             hasMore: res.hasMore,
@@ -142,6 +168,7 @@ export const useFileManagerStore = create<FileManagerState>((set) => ({
         };
       });
     } catch (err: unknown) {
+      if (isStale()) return;
       set((state) => ({
         remote: {
           ...state.remote,
