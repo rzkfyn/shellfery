@@ -13,7 +13,6 @@ mod header;
 mod import_export;
 mod legacy_import;
 mod osc7;
-mod privacy;
 mod sanitize;
 mod settings_dialog;
 mod status_bar;
@@ -65,7 +64,11 @@ fn open_security(cx: &mut App) {
 /// Launch-time work, started by the header because `main.rs` belongs to the skeleton.
 fn start(window: &mut Window, cx: &mut App) {
     // KeyBinding::new panics on GPUI's secondary- prefix.
-    let key = if cfg!(target_os = "macos") { "cmd-," } else { "ctrl-," };
+    let key = if cfg!(target_os = "macos") {
+        "cmd-,"
+    } else {
+        "ctrl-,"
+    };
     cx.bind_keys([KeyBinding::new(key, OpenSettings, None)]);
     let handle = window.window_handle();
     cx.on_action(move |_: &OpenSettings, cx| {

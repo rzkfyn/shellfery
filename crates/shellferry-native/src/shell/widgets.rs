@@ -6,6 +6,7 @@ use std::sync::{Arc, LazyLock};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogId;
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Icon, Sizable as _, WindowExt as _};
@@ -39,6 +40,33 @@ pub fn app_icon(size: f32) -> Img {
     img(ICON.clone()).size(px(size)).flex_shrink_0()
 }
 
+/// A React control: 12 px text, 30 px high, 12 px padding.
+pub fn button(id: impl Into<ElementId>) -> Button {
+    Button::new(id).xsmall().h(px(30.)).px_3()
+}
+
+/// `iconBtnCls`: a square ghost button. Give it a label for screen readers.
+pub fn icon_button(id: impl Into<ElementId>) -> Button {
+    Button::new(id).ghost().xsmall().size(px(26.))
+}
+
+/// `inputCls`: 12 px text, 30 px high, on the app background.
+pub fn input(state: &Entity<InputState>, cx: &App) -> Input {
+    Input::new(state)
+        .xsmall()
+        .h(px(30.))
+        .px_3()
+        .bg(rgb(ui(cx).app))
+}
+
+/// The muted "Off" or "On" beside a security control.
+pub fn on_off(on: bool, cx: &App) -> Div {
+    muted(cx)
+        .text_size(px(11.))
+        .font_family(MONO)
+        .child(if on { "On" } else { "Off" })
+}
+
 /// Opens `view` as a dialog. `enter` is what Enter does when no focused control takes it. A dialog
 /// that is not `dismissible` ignores Escape and the backdrop.
 pub fn open<V: Render>(
@@ -49,17 +77,55 @@ pub fn open<V: Render>(
     window: &mut Window,
     cx: &mut App,
 ) -> DialogId {
+    open_dialog(view, width, dismissible, enter, None, window, cx)
+}
+
+type Hook<V> = Rc<dyn Fn(&mut V, &mut Window, &mut Context<V>)>;
+
+/// A dialog that ignores the backdrop and lets `escape` decide what Escape does.
+pub fn open_guarded<V: Render>(
+    view: &Entity<V>,
+    width: f32,
+    enter: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+    escape: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> DialogId {
+    open_dialog(view, width, false, enter, Some(Rc::new(escape)), window, cx)
+}
+
+fn open_dialog<V: Render>(
+    view: &Entity<V>,
+    width: f32,
+    dismissible: bool,
+    enter: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+    escape: Option<Hook<V>>,
+    window: &mut Window,
+    cx: &mut App,
+) -> DialogId {
     let view = view.clone();
     let enter = Rc::new(enter);
     window.open_dialog(cx, move |dialog, _, cx| {
         let (target, enter) = (view.clone(), enter.clone());
+        let dialog = match escape.clone() {
+            Some(escape) => {
+                let target = view.clone();
+                dialog.on_cancel(move |_, window, cx| {
+                    target.update(cx, |view, cx| escape(view, window, cx));
+                    false
+                })
+            }
+            None => dialog,
+        };
         dialog
             .p_0()
             .w(px(width))
-            .margin_top(px(40.))
+            .centered()
             .bg(rgb(ui(cx).surface_subtle))
+            .text_size(px(12.))
+            .line_height(px(16.))
             .close_button(false)
-            .keyboard(dismissible)
+            .keyboard(dismissible || escape.is_some())
             .overlay_closable(dismissible)
             .on_ok(move |_, window, cx| {
                 target.update(cx, |view, cx| enter(view, window, cx));
@@ -71,7 +137,7 @@ pub fn open<V: Render>(
 
 /// The tallest a dialog's content may be in this window.
 pub fn dialog_height(window: &Window, preferred: f32) -> Pixels {
-    px(preferred).min(window.viewport_size().height - px(80.))
+    px(preferred).min(window.viewport_size().height - px(32.))
 }
 
 /// A dialog's title row. `on_close` adds the X button.
@@ -89,8 +155,8 @@ pub fn dialog_header(
         .items_center()
         .justify_between()
         .gap_2()
-        .px_4()
-        .py_3()
+        .px_5()
+        .py(px(14.))
         .border_b_1()
         .border_color(rgb(ui.line))
         .child(
@@ -108,7 +174,8 @@ pub fn dialog_header(
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(13.))
+                                .text_size(px(14.))
+                                .line_height(px(20.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(title.into()),
                         )
@@ -119,9 +186,7 @@ pub fn dialog_header(
         )
         .when_some(on_close, |row, close| {
             row.child(
-                Button::new("dialog-close")
-                    .ghost()
-                    .xsmall()
+                icon_button("dialog-close")
                     .icon(icon(IconName::X))
                     .accessibility_label("Close")
                     .tooltip("Close (Esc)")
@@ -142,14 +207,14 @@ pub fn dialog_footer(cx: &App) -> Div {
         .items_center()
         .justify_end()
         .gap_2()
-        .px_4()
+        .px_5()
         .py_3()
         .border_t_1()
         .border_color(rgb(ui(cx).line))
 }
 
 pub fn muted(cx: &App) -> Div {
-    div().text_size(px(11.)).text_color(rgb(ui(cx).text_muted))
+    div().text_size(px(12.)).text_color(rgb(ui(cx).text_muted))
 }
 
 /// A label above its control.
@@ -234,16 +299,9 @@ pub fn choices<T: Copy + PartialEq + 'static>(
         .gap_2()
         .children(options.iter().map(|(label, value)| {
             let (value, pick) = (*value, pick.clone());
-            Button::new(*label)
-                .small()
+            button(*label)
                 .flex_1()
-                .map(|b| {
-                    if value == selected {
-                        b.primary()
-                    } else {
-                        b.outline()
-                    }
-                })
+                .map(|b| if value == selected { b.primary() } else { b })
                 .label(*label)
                 .toggled(value == selected)
                 .on_click(move |_, window, cx| pick(value, window, cx))
@@ -258,14 +316,24 @@ pub fn dropdown(
     selected: Option<usize>,
     pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
+    dropdown_from(button(id), 12., label, options, selected, pick)
+}
+
+/// `dropdown` on a `trigger` of the caller's size, with its value at `text` pixels.
+pub fn dropdown_from(
+    trigger: Button,
+    text: f32,
+    label: &'static str,
+    options: Vec<SharedString>,
+    selected: Option<usize>,
+    pick: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     let pick = Rc::new(pick);
     let shown = selected
         .and_then(|ix| options.get(ix).cloned())
         .unwrap_or_else(|| "Custom".into());
-    Button::new(id)
-        .outline()
-        .small()
-        .label(shown)
+    trigger
+        .child(div().text_size(px(text)).child(shown))
         .dropdown_caret(true)
         .accessibility_label(label)
         .tooltip(label)

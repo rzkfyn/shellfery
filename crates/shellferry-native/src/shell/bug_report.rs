@@ -6,7 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogId;
-use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{InputState, Textarea, TextareaState};
 use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -192,9 +192,7 @@ impl Render for Report {
                     )
                     .child("Thank you! Your feedback has been sent to the developers.")
                     .child(
-                        Button::new("done")
-                            .outline()
-                            .small()
+                        widgets::button("done")
                             .label("Close")
                             .on_click(cx.listener(|view, _, window, cx| view.close(window, cx))),
                     ),
@@ -210,10 +208,9 @@ impl Render for Report {
                     .enumerate()
                     .map(|(ix, (label, glyph, _))| {
                         let selected = self.category == ix;
-                        Button::new(*label)
-                            .small()
+                        widgets::button(*label)
                             .flex_1()
-                            .map(|b| if selected { b.primary() } else { b.outline() })
+                            .map(|b| if selected { b.primary() } else { b })
                             .icon(icon(*glyph))
                             .label(*label)
                             .toggled(selected)
@@ -245,18 +242,19 @@ impl Render for Report {
             .child(widgets::field("Category", categories))
             .child(widgets::field(
                 "Subject *",
-                Input::new(&self.subject).small(),
+                widgets::input(&self.subject, cx),
             ))
             .child(widgets::field(
                 "Description / Steps to Reproduce *",
-                Textarea::new(&self.description),
+                Textarea::new(&self.description).xsmall().bg(rgb(ui.app)),
             ))
             .child(widgets::field(
                 "Contact (Optional: Email / Telegram / GitHub)",
-                Input::new(&self.contact).small(),
+                widgets::input(&self.contact, cx),
             ))
             .child(
                 Checkbox::new("diagnostics")
+                    .xsmall()
                     .label("Include anonymous system diagnostics (OS, Version, Theme)")
                     .checked(self.diagnostics)
                     .on_click(cx.listener(|view, checked, _, cx| {
@@ -268,7 +266,7 @@ impl Render for Report {
                 div().child(
                     Button::new("preview-toggle")
                         .link()
-                        .small()
+                        .xsmall()
                         .icon(icon(if self.preview {
                             IconName::ChevronUp
                         } else {
@@ -300,17 +298,14 @@ impl Render for Report {
 
         let footer = widgets::dialog_footer(cx)
             .child(
-                Button::new("cancel")
-                    .outline()
-                    .small()
+                widgets::button("cancel")
                     .label("Cancel")
                     .disabled(self.busy)
                     .on_click(cx.listener(|view, _, window, cx| view.close(window, cx))),
             )
             .child(
-                Button::new("submit")
+                widgets::button("submit")
                     .primary()
-                    .small()
                     .icon(icon(IconName::Send))
                     .label(if self.busy {
                         "Submitting..."
@@ -336,7 +331,7 @@ pub fn open(window: &mut Window, cx: &mut App) {
     let subject = cx.new(|cx| InputState::new(window, cx).placeholder(CATEGORIES[0].2));
     let description = cx.new(|cx| {
         TextareaState::new(window, cx).rows(4).placeholder(
-            "Describe what happened, steps to reproduce, or details of your suggestion...",
+            "Describe what happened, steps to reproduce,\nor details of your suggestion...",
         )
     });
     let contact =

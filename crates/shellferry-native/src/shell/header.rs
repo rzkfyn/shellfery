@@ -284,9 +284,9 @@ impl Render for Header {
                     .when(security, |row| row.child(security_tab))
                     .child(
                         div().flex().items_center().h(px(30.)).child(
-                            Button::new("new-connection")
-                                .ghost()
-                                .small()
+                            widgets::icon_button("new-connection")
+                                .w(px(30.))
+                                .h(px(28.))
                                 .icon(icon(IconName::Plus))
                                 .accessibility_label("New connection")
                                 .tooltip("New Connection")
@@ -310,9 +310,7 @@ impl Render for Header {
                         .border_1()
                         .border_color(rgb(ui.line))
                         .children(VIEWS.map(|(mode, name, tip, glyph)| {
-                            Button::new(name)
-                                .ghost()
-                                .xsmall()
+                            widgets::icon_button(name)
                                 .icon(icon(glyph))
                                 .accessibility_label(name)
                                 .tooltip(tip)
@@ -327,18 +325,14 @@ impl Render for Header {
                 )
             })
             .child(
-                Button::new("bug")
-                    .ghost()
-                    .small()
+                widgets::icon_button("bug")
                     .icon(icon(IconName::Bug))
                     .accessibility_label("Report bug or send feedback")
                     .tooltip("Report Bug / Send Feedback")
                     .on_click(|_, window, cx| bug_report::open(window, cx)),
             )
             .child(
-                Button::new("settings")
-                    .ghost()
-                    .small()
+                widgets::icon_button("settings")
                     .icon(icon(IconName::Settings))
                     .accessibility_label("Settings")
                     .tooltip("Settings (Cmd/Ctrl+,)")
@@ -355,6 +349,7 @@ impl Render for Header {
             .size_full()
             .px_3()
             .bg(rgb(ui.app))
+            .text_size(px(12.))
             .child(left)
             .child(right)
     }

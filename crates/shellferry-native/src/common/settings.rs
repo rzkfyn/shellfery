@@ -66,7 +66,6 @@ pub struct Settings {
     // One-time flags, outside the React settings object too.
     pub theme_picked: bool,
     pub import_offered: bool,
-    pub privacy_acknowledged: bool,
     pub vault_banner_dismissed: bool,
     // The SFTP view: the React app keeps these in localStorage.
     /// Width of the local column, 20 to 80.
@@ -105,7 +104,6 @@ impl Default for Settings {
             terminal_split_percent: 50.,
             theme_picked: false,
             import_offered: false,
-            privacy_acknowledged: false,
             vault_banner_dismissed: false,
             sftp_split_percent: 50.,
             sftp_local_tree_percent: 35.,

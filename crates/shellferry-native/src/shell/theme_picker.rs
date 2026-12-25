@@ -1,9 +1,9 @@
 //! Theme cards with a small terminal and file list each. A card applies its theme on focus or
 //! click; arrows move, Enter keeps, Escape or Skip goes back.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::{Cancel, DialogId};
-use gpui_kit::component::{Sizable as _, WindowExt as _};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::dialog::DialogId;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;
 
 use super::widgets;
@@ -125,7 +125,6 @@ impl Render for Picker {
             .map(|(ix, preset)| self.card(ix, preset, cx).into_any_element())
             .collect();
         div()
-            .on_action(cx.listener(|view, _: &Cancel, window, cx| view.finish(false, window, cx)))
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
                 let by = match event.keystroke.key.as_str() {
                     "left" => -1,
@@ -155,13 +154,12 @@ impl Render for Picker {
             )
             .child(
                 widgets::dialog_footer(cx)
-                    .child(Button::new("skip").ghost().small().label("Skip").on_click(
+                    .child(widgets::button("skip").ghost().label("Skip").on_click(
                         cx.listener(|view, _, window, cx| view.finish(false, window, cx)),
                     ))
                     .child(
-                        Button::new("keep")
+                        widgets::button("keep")
                             .primary()
-                            .small()
                             .label("Use this theme")
                             .on_click(
                                 cx.listener(|view, _, window, cx| view.finish(true, window, cx)),
@@ -192,11 +190,11 @@ pub fn open(done: impl FnOnce(&mut Window, &mut App) + 'static, window: &mut Win
         }
     });
     // Four cards and their gaps.
-    let id = widgets::open(
+    let id = widgets::open_guarded(
         &view,
         732.,
-        false,
         |view, window, cx| view.finish(true, window, cx),
+        |view, window, cx| view.finish(false, window, cx),
         window,
         cx,
     );

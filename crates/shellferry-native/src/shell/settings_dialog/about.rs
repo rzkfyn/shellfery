@@ -21,8 +21,7 @@ pub(super) fn tab(cx: &App) -> Div {
     };
     let release = state.available.as_ref().map(|found| found.url.clone());
 
-    let button =
-        |id: &'static str, label: &'static str| Button::new(id).outline().small().label(label);
+    let button = |id: &'static str, label: &'static str| widgets::button(id).label(label);
     let updates = div()
         .flex()
         .items_center()
@@ -75,7 +74,7 @@ pub(super) fn tab(cx: &App) -> Div {
             "Open source project repository",
             Button::new("repository")
                 .link()
-                .small()
+                .xsmall()
                 .icon(icon(IconName::ExternalLink))
                 .label("rzkfyn/openterm")
                 .on_click(|_, _, cx| cx.open_url(REPO_URL)),
@@ -104,7 +103,7 @@ pub(super) fn tab(cx: &App) -> Div {
                                 .gap_2()
                                 .child(
                                     div()
-                                        .text_size(px(15.))
+                                        .text_size(px(16.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child("ShellFerry Native"),
                                 )

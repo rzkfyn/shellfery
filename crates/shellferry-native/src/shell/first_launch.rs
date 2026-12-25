@@ -1,16 +1,16 @@
 //! One dialog at a time on the first launch: theme picker, then the offer to copy the Tauri
-//! app's connections, then privacy consent. The offer also starts from Settings.
+//! app's connections. The offer also starts from Settings.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::{Cancel, DialogId};
-use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::dialog::DialogId;
+use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::legacy_import::{self, Outcome, Source};
 use super::widgets;
-use super::{dialogs, privacy, theme_picker};
+use super::{dialogs, theme_picker};
 use crate::common::{connections, jobs, settings, state};
 
 pub fn run(window: &mut Window, cx: &mut App) {
@@ -29,8 +29,6 @@ pub fn run(window: &mut Window, cx: &mut App) {
     } else if !settings::get(cx).import_offered {
         settings::update(cx, |s| s.import_offered = true);
         find(false, window, cx);
-    } else if !settings::get(cx).privacy_acknowledged {
-        privacy::open(window, cx);
     }
 }
 
@@ -163,17 +161,14 @@ impl Render for Offer {
         let footer = widgets::dialog_footer(cx)
             .when(!done, |footer| {
                 footer.child(
-                    Button::new("not-now")
-                        .outline()
-                        .small()
+                    widgets::button("not-now")
                         .label("Not now")
                         .disabled(self.busy)
                         .on_click(cx.listener(|view, _, window, cx| view.close(window, cx))),
                 )
             })
             .child(
-                Button::new("copy")
-                    .small()
+                widgets::button("copy")
                     .map(|b| {
                         if self.replace && !done {
                             b.danger()
@@ -193,7 +188,6 @@ impl Render for Offer {
             );
         div()
             .track_focus(&self.focus)
-            .on_action(cx.listener(|view, _: &Cancel, window, cx| view.close(window, cx)))
             .child(widgets::dialog_header(
                 Some(IconName::Download),
                 "Import from ShellFerry",
@@ -217,7 +211,15 @@ fn offer(source: Source, then_next: bool, window: &mut Window, cx: &mut App) {
         focus: cx.focus_handle(),
         dialog: None,
     });
-    let id = widgets::open(&view, 448., false, Offer::copy, window, cx);
+    // Escape is "Not now".
+    let id = widgets::open_guarded(
+        &view,
+        448.,
+        Offer::copy,
+        |view, window, cx| view.close(window, cx),
+        window,
+        cx,
+    );
     let focus = view.update(cx, |view, _| {
         view.dialog = Some(id);
         view.focus.clone()

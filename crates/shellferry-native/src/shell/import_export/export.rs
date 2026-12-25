@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _};
+use gpui_kit::component::{Disableable as _, Selectable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use shellferry_core::paths;
@@ -151,9 +151,8 @@ impl ImportExport {
             )
             .child(
                 div().flex().justify_end().child(
-                    Button::new("export")
+                    widgets::button("export")
                         .primary()
-                        .small()
                         .icon(icon(IconName::Download))
                         .label(if self.xml {
                             "Download XML Export"

@@ -2,7 +2,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -93,7 +92,7 @@ impl SettingsDialog {
                     .gap_2()
                     .child(editor)
                     .when(now.file_editor_type == FileEditor::Custom, |d| {
-                        d.child(Input::new(&self.editor_command).small())
+                        d.child(widgets::input(&self.editor_command, cx))
                     }),
                 cx,
             ))

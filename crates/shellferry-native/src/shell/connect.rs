@@ -1,10 +1,10 @@
 //! `ConnectModal.tsx`: asks for the password or passphrase of a saved connection.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::dialog::DialogId;
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _};
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use shellferry_core::models::{AuthType, SessionConfig};
@@ -123,21 +123,19 @@ impl Render for ConnectDialog {
                     .when_some(self.error.clone(), |body, error| {
                         body.child(widgets::error_box(error, cx))
                     })
-                    .child(widgets::field(label, Input::new(&self.secret).small())),
+                    .child(widgets::field(label, widgets::input(&self.secret, cx))),
             )
             .child(
                 widgets::dialog_footer(cx)
                     .child(
-                        Button::new("cancel")
+                        widgets::button("cancel")
                             .ghost()
-                            .small()
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
-                        Button::new("connect")
+                        widgets::button("connect")
                             .primary()
-                            .small()
                             .label(if self.busy {
                                 "Connecting..."
                             } else {

@@ -1,9 +1,9 @@
 //! `ConfirmModal` and `PromptModal`, for every feature folder.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{Sizable as _, WindowExt as _};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -42,8 +42,7 @@ impl Render for Ask {
         } else {
             IconName::Info
         };
-        let confirm = Button::new("confirm")
-            .small()
+        let confirm = widgets::button("confirm")
             .map(|b| if self.danger { b.danger() } else { b.primary() })
             .label(self.confirm_label.clone())
             .on_click(cx.listener(|view, _, window, cx| view.submit(window, cx)));
@@ -65,15 +64,13 @@ impl Render for Ask {
                         body.child(self.message.clone())
                     })
                     .when_some(self.input.as_ref(), |body, input| {
-                        body.child(Input::new(input).small())
+                        body.child(widgets::input(input, cx))
                     }),
             )
             .child(
                 widgets::dialog_footer(cx)
                     .child(
-                        Button::new("cancel")
-                            .outline()
-                            .small()
+                        widgets::button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )

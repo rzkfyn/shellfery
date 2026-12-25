@@ -55,6 +55,7 @@ impl StatusBar {
                     .flex()
                     .gap_1()
                     .font_family(widgets::MONO)
+                    .text_size(px(11.))
                     .text_color(rgb(colour))
                     .child(format!("v{version}"))
                     .child(note),
@@ -81,7 +82,7 @@ impl StatusBar {
                         .ghost()
                         .xsmall()
                         .icon(icon(IconName::CircleArrowUp).text_color(rgb(ui.accent)))
-                        .label(format!("Update v{}", latest.version))
+                        .child(small(format!("Update v{}", latest.version)))
                         .tooltip(format!(
                             "New version v{} available! Click to view release notes.",
                             latest.version
@@ -130,7 +131,7 @@ impl StatusBar {
                             .primary()
                             .xsmall()
                             .icon(icon(IconName::RotateCw))
-                            .label("Reconnect")
+                            .child(small("Reconnect"))
                             .on_click(move |_, _, cx| state::reconnect(&id, cx)),
                     )
             }
@@ -149,6 +150,11 @@ impl StatusBar {
             }
         }
     }
+}
+
+/// A button label at the status bar's 11 px.
+fn small(text: impl Into<SharedString>) -> Div {
+    div().text_size(px(11.)).child(text.into())
 }
 
 impl Render for StatusBar {
@@ -212,7 +218,7 @@ impl Render for StatusBar {
                                     .ghost()
                                     .xsmall()
                                     .icon(icon(glyph))
-                                    .label(label)
+                                    .child(small(label))
                                     .selected(view == mode && !security)
                                     .on_click(move |_, _, cx| {
                                         state::update(cx, |s| {
@@ -241,8 +247,9 @@ impl Render for StatusBar {
                     .border_l_1()
                     .border_color(rgb(ui.line))
                     .child(icon(IconName::Palette).text_color(rgb(ui.text_muted)))
-                    .child(widgets::dropdown(
-                        "status-theme",
+                    .child(widgets::dropdown_from(
+                        Button::new("status-theme").ghost().xsmall(),
+                        11.,
                         "Color theme preset",
                         theme::PRESETS.iter().map(|p| p.name.into()).collect(),
                         theme::PRESETS.iter().position(|p| p.id == current.id),
