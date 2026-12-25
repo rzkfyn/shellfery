@@ -128,6 +128,7 @@ impl StatusBar {
                     .child("Disconnected")
                     .child(
                         Button::new("status-reconnect")
+                            .accessibility_label("Reconnect")
                             .primary()
                             .xsmall()
                             .icon(icon(IconName::RotateCw))
@@ -217,6 +218,7 @@ impl Render for StatusBar {
                                 Button::new(label)
                                     .ghost()
                                     .xsmall()
+                                    .accessibility_label(label)
                                     .icon(icon(glyph))
                                     .child(small(label))
                                     .selected(view == mode && !security)

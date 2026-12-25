@@ -431,7 +431,7 @@ impl Render for Dashboard {
             .size_full()
             .bg(rgb(widgets::ui(cx).app))
             .text_size(px(12.))
-            .line_height(px(16.))
+            .line_height(relative(4. / 3.))
             .child(
                 list(self.list.clone(), move |ix, window, cx| {
                     view.update(cx, |view, cx| view.row(ix, window, cx))

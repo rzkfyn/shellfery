@@ -54,7 +54,8 @@ pub fn icon_button(id: impl Into<ElementId>) -> Button {
 pub fn input(state: &Entity<InputState>, cx: &App) -> Input {
     Input::new(state)
         .xsmall()
-        .h(px(30.))
+        // `Input::h` is for multi-line inputs only.
+        .min_h(px(30.))
         .px_3()
         .bg(rgb(ui(cx).app))
 }
@@ -123,7 +124,7 @@ fn open_dialog<V: Render>(
             .centered()
             .bg(rgb(ui(cx).surface_subtle))
             .text_size(px(12.))
-            .line_height(px(16.))
+            .line_height(relative(4. / 3.))
             .close_button(false)
             .keyboard(dismissible || escape.is_some())
             .overlay_closable(dismissible)
@@ -137,7 +138,7 @@ fn open_dialog<V: Render>(
 
 /// The tallest a dialog's content may be in this window.
 pub fn dialog_height(window: &Window, preferred: f32) -> Pixels {
-    px(preferred).min(window.viewport_size().height - px(32.))
+    px(preferred).min(window.viewport_size().height - px(48.))
 }
 
 /// A dialog's title row. `on_close` adds the X button.
