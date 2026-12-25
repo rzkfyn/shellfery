@@ -110,3 +110,18 @@ cargo check --all-targets
 - The web app caches remote files under `~/.openterm/openterm-remote-cache`. Use a different
   folder for native edit and drag-out copies.
 - The core saves unknown host keys to `~/.ssh/known_hosts` without asking, as the Tauri app does.
+
+## The shell (`shell/`)
+
+- Settings keeps one mount point each for the security owner in `shell/settings_dialog/security.rs`:
+  `vault_controls`, `biometric_controls` and `totp_controls`, each `fn(&mut Window, &mut App) -> Div`.
+  Replace the body; the section around it stays.
+- `shell::set_locked(true, window, cx)` when the app locks: it closes every dialog and keeps the
+  shell's shortcuts and first-launch dialogs off until unlocked.
+- `shell::dialogs::{confirm, prompt}` are the app's `ConfirmModal` and `PromptModal`.
+- Theme colours that must follow a light theme come from `theme::current(cx).ui` (`text`,
+  `text_dim`, `text_muted`, `accent`, `primary`, `success`, `warning`, `danger`). The constants of
+  the same names in `theme.rs` are the dark-theme values.
+- The first launch opens one dialog at a time (`shell/first_launch.rs`): theme picker, the offer
+  to copy the Tauri app's connections, privacy consent.
+- Packaging files are in `packaging/`; the version shown and packaged is `Cargo.toml`'s.
