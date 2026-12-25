@@ -63,6 +63,11 @@ pub struct Settings {
     pub terminal_theme: String,
     /// Width of the terminal in split view, 20 to 80.
     pub terminal_split_percent: f32,
+    // One-time flags, outside the React settings object too.
+    pub theme_picked: bool,
+    pub import_offered: bool,
+    pub privacy_acknowledged: bool,
+    pub vault_banner_dismissed: bool,
 }
 
 impl Default for Settings {
@@ -87,6 +92,10 @@ impl Default for Settings {
             send_crash_reports: true,
             terminal_theme: "midnight".into(),
             terminal_split_percent: 50.,
+            theme_picked: false,
+            import_offered: false,
+            privacy_acknowledged: false,
+            vault_banner_dismissed: false,
         }
     }
 }

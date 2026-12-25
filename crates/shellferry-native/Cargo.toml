@@ -16,6 +16,10 @@ uuid = { version = "1.10", features = ["v4"] }
 anyhow = "1"
 ssh2 = "0.9"
 qrcode = { version = "0.14", default-features = false }
+ureq = "3"
+base64 = "0.22"
+regex = "1"
+roxmltree = "0.21"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }

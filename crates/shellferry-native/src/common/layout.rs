@@ -167,11 +167,7 @@ impl Layout {
                         .h(px(52.))
                         .text_size(px(10.))
                         .cursor_pointer()
-                        .text_color(rgb(if selected {
-                            theme::TEXT
-                        } else {
-                            theme::TEXT_DIM
-                        }))
+                        .text_color(rgb(if selected { ui.text } else { ui.text_dim }))
                         .hover(|d| d.bg(rgb(ui.surface)))
                         .child(Icon::new(icon).size_4())
                         .child(label)
@@ -183,7 +179,7 @@ impl Layout {
                                     .bottom_0()
                                     .right_0()
                                     .w(px(2.))
-                                    .bg(rgb(theme::ACCENT)),
+                                    .bg(rgb(ui.accent)),
                             )
                         })
                         .when(count > 0, |d| {
@@ -194,7 +190,7 @@ impl Layout {
                                     .right(px(8.))
                                     .px_1()
                                     .rounded_full()
-                                    .bg(rgb(theme::DANGER))
+                                    .bg(rgb(ui.danger))
                                     .text_color(rgb(ui.app))
                                     .child(count.to_string()),
                             )
@@ -248,7 +244,7 @@ impl Render for Layout {
             .flex_col()
             .size_full()
             .bg(rgb(ui.app))
-            .text_color(rgb(theme::TEXT))
+            .text_color(rgb(ui.text))
             .text_size(px(12.))
             .child(
                 div()

@@ -1,7 +1,9 @@
 //! The theme presets: UI colours from `src/index.css`, terminal colours from
 //! `src/stores/themeStore.ts`.
 
-use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
 
 use super::settings;
@@ -13,6 +15,16 @@ pub struct UiColors {
     pub surface_subtle: u32,
     pub hover: u32,
     pub line: u32,
+    pub text: u32,
+    pub text_dim: u32,
+    pub text_muted: u32,
+    /// Links, selected markers and focus rings.
+    pub accent: u32,
+    /// Fill of primary buttons; white text is readable on it.
+    pub primary: u32,
+    pub success: u32,
+    pub warning: u32,
+    pub danger: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -29,11 +41,13 @@ pub struct TerminalColors {
 pub struct Preset {
     pub id: &'static str,
     pub name: &'static str,
+    pub light: bool,
     pub ui: UiColors,
     pub terminal: TerminalColors,
 }
 
-/// Fixed colours the React components use in every theme (Tailwind names).
+/// The dark themes' values of `UiColors` (Tailwind names). Anything that must also be readable on a
+/// light theme reads `current(cx).ui` instead.
 pub const TEXT: u32 = 0xe2e8f0; // slate-200
 pub const TEXT_DIM: u32 = 0xcbd5e1; // slate-300
 pub const TEXT_MUTED: u32 = 0x94a3b8; // slate-400
@@ -43,16 +57,25 @@ pub const SUCCESS: u32 = 0x34d399; // emerald-400
 pub const WARNING: u32 = 0xfbbf24; // amber-400
 pub const DANGER: u32 = 0xfb7185; // rose-400
 
-pub const PRESETS: [Preset; 5] = [
+pub const PRESETS: [Preset; 8] = [
     Preset {
         id: "midnight",
         name: "Midnight (Default)",
+        light: false,
         ui: UiColors {
             app: 0x11111a,
             surface: 0x1e1e2d,
             surface_subtle: 0x181824,
             hover: 0x252538,
             line: 0x2a2b38,
+            text: TEXT,
+            text_dim: TEXT_DIM,
+            text_muted: TEXT_MUTED,
+            accent: ACCENT,
+            primary: PRIMARY,
+            success: SUCCESS,
+            warning: WARNING,
+            danger: DANGER,
         },
         terminal: TerminalColors {
             background: 0x13131d,
@@ -68,12 +91,21 @@ pub const PRESETS: [Preset; 5] = [
     Preset {
         id: "dracula",
         name: "Dracula",
+        light: false,
         ui: UiColors {
             app: 0x21222c,
             surface: 0x282a36,
             surface_subtle: 0x1e1f29,
             hover: 0x343746,
             line: 0x44475a,
+            text: TEXT,
+            text_dim: TEXT_DIM,
+            text_muted: TEXT_MUTED,
+            accent: ACCENT,
+            primary: PRIMARY,
+            success: SUCCESS,
+            warning: WARNING,
+            danger: DANGER,
         },
         terminal: TerminalColors {
             background: 0x282a36,
@@ -89,12 +121,21 @@ pub const PRESETS: [Preset; 5] = [
     Preset {
         id: "one-dark",
         name: "One Dark",
+        light: false,
         ui: UiColors {
             app: 0x1e2227,
             surface: 0x282c34,
             surface_subtle: 0x21252b,
             hover: 0x2c313a,
             line: 0x3e4451,
+            text: TEXT,
+            text_dim: TEXT_DIM,
+            text_muted: TEXT_MUTED,
+            accent: ACCENT,
+            primary: PRIMARY,
+            success: SUCCESS,
+            warning: WARNING,
+            danger: DANGER,
         },
         terminal: TerminalColors {
             background: 0x1e222a,
@@ -110,12 +151,21 @@ pub const PRESETS: [Preset; 5] = [
     Preset {
         id: "nord",
         name: "Nord",
+        light: false,
         ui: UiColors {
             app: 0x242933,
             surface: 0x2e3440,
             surface_subtle: 0x2b303c,
             hover: 0x3b4252,
             line: 0x434c5e,
+            text: TEXT,
+            text_dim: TEXT_DIM,
+            text_muted: TEXT_MUTED,
+            accent: ACCENT,
+            primary: PRIMARY,
+            success: SUCCESS,
+            warning: WARNING,
+            danger: DANGER,
         },
         terminal: TerminalColors {
             background: 0x2e3440,
@@ -131,12 +181,21 @@ pub const PRESETS: [Preset; 5] = [
     Preset {
         id: "solarized-dark",
         name: "Solarized Dark",
+        light: false,
         ui: UiColors {
             app: 0x00212b,
             surface: 0x073642,
             surface_subtle: 0x002b36,
             hover: 0x0e4352,
             line: 0x0e4a5a,
+            text: TEXT,
+            text_dim: TEXT_DIM,
+            text_muted: TEXT_MUTED,
+            accent: ACCENT,
+            primary: PRIMARY,
+            success: SUCCESS,
+            warning: WARNING,
+            danger: DANGER,
         },
         terminal: TerminalColors {
             background: 0x002b36,
@@ -146,6 +205,96 @@ pub const PRESETS: [Preset; 5] = [
             ansi: [
                 0x073642, 0xdc322f, 0x859900, 0xb58900, 0x268bd2, 0xd33682, 0x2aa198, 0xeee8d5,
                 0x586e75, 0xcb4b16, 0x586e75, 0x657b83, 0x839496, 0x6c71c4, 0x93a1a1, 0xfdf6e3,
+            ],
+        },
+    },
+    Preset {
+        id: "daylight",
+        name: "Daylight (Light)",
+        light: true,
+        ui: UiColors {
+            app: 0xf3f4f8,
+            surface: 0xffffff,
+            surface_subtle: 0xe9ebf1,
+            hover: 0xdfe3ee,
+            line: 0xc9cdd9,
+            text: 0x1a1d27,
+            text_dim: 0x2f3442,
+            text_muted: 0x4d5466,
+            accent: 0x3730a3,
+            primary: 0x4338ca,
+            success: 0x046c4e,
+            warning: 0x8a4b00,
+            danger: 0xb4123a,
+        },
+        terminal: TerminalColors {
+            background: 0xffffff,
+            foreground: 0x1a1d27,
+            cursor: 0x4338ca,
+            selection: 0x4338ca33,
+            ansi: [
+                0x1a1d27, 0xb4123a, 0x0b6b35, 0x7a5200, 0x1d4ed8, 0x8b1fa9, 0x0a6570, 0x565d6d,
+                0x5b6272, 0xc21d48, 0x0f7a3e, 0x8a5d00, 0x2563eb, 0xa21caf, 0x0e7490, 0x3f4554,
+            ],
+        },
+    },
+    Preset {
+        id: "high-contrast",
+        name: "High Contrast",
+        light: false,
+        ui: UiColors {
+            app: 0x000000,
+            surface: 0x0a0a0a,
+            surface_subtle: 0x000000,
+            hover: 0x262626,
+            line: 0x8a8a8a,
+            text: 0xffffff,
+            text_dim: 0xf0f0f0,
+            text_muted: 0xd0d0d0,
+            accent: 0x8ab4ff,
+            primary: 0x1d4ed8,
+            success: 0x4ade80,
+            warning: 0xfde047,
+            danger: 0xff8a8a,
+        },
+        terminal: TerminalColors {
+            background: 0x000000,
+            foreground: 0xffffff,
+            cursor: 0xffffff,
+            selection: 0x8ab4ff66,
+            ansi: [
+                0x8a8a8a, 0xff6b6b, 0x3ee06f, 0xffd83d, 0x6ea8ff, 0xff7ae0, 0x3fe0e8, 0xe6e6e6,
+                0xb0b0b0, 0xff9c9c, 0x7dffa2, 0xffee80, 0x9cc4ff, 0xffabeb, 0x8ff6fc, 0xffffff,
+            ],
+        },
+    },
+    Preset {
+        id: "ember",
+        name: "Ember (Warm Dark)",
+        light: false,
+        ui: UiColors {
+            app: 0x1c1714,
+            surface: 0x272019,
+            surface_subtle: 0x211b16,
+            hover: 0x362c22,
+            line: 0x4a3c2e,
+            text: 0xf2e6d8,
+            text_dim: 0xe0d0bc,
+            text_muted: 0xbfac94,
+            accent: 0xf0a35e,
+            primary: 0x9a4a12,
+            success: 0xa9c77a,
+            warning: 0xf2c14e,
+            danger: 0xf08a7a,
+        },
+        terminal: TerminalColors {
+            background: 0x1f1915,
+            foreground: 0xf2e6d8,
+            cursor: 0xf0a35e,
+            selection: 0xf0a35e40,
+            ansi: [
+                0x938474, 0xf07a68, 0xa9c77a, 0xe8b04b, 0x8fb0d8, 0xd99ac0, 0x83c2b4, 0xe0d0bc,
+                0xa89886, 0xff9b88, 0xc3de96, 0xf6cd72, 0xadc8ea, 0xebb6d6, 0xa2dccf, 0xfff6ea,
             ],
         },
     },
@@ -168,6 +317,9 @@ pub fn set(id: &str, cx: &mut App) {
     apply(cx);
 }
 
+/// The active accent, for `focusable`, which has no context to read the preset from.
+static FOCUS: AtomicU32 = AtomicU32::new(ACCENT);
+
 /// Makes a clickable div reachable by Tab (Enter or Space then clicks it), with a ring when
 /// focused from the keyboard. gpui-kit's `Button` already does this.
 pub fn focusable<E: InteractiveElement + Styled>(element: E) -> E {
@@ -175,40 +327,121 @@ pub fn focusable<E: InteractiveElement + Styled>(element: E) -> E {
         .tab_index(0)
         .border_1()
         .border_color(transparent_black())
-        .focus_visible(|style| style.border_color(rgb(ACCENT)))
+        .focus_visible(|style| style.border_color(rgb(FOCUS.load(Ordering::Relaxed))))
 }
 
-/// Pushes the active preset into gpui-component, so its widgets match.
-pub fn apply(cx: &mut App) {
-    if !cx.theme().mode.is_dark() {
-        Theme::change(ThemeMode::Dark, None, cx);
+/// The first concrete family of a CSS font stack; the system font for the default stack.
+fn ui_font(stack: &str) -> &str {
+    let first = stack.split(',').next().unwrap_or_default();
+    match first.trim().trim_matches(['"', '\'']) {
+        "" | "-apple-system" | "system-ui" | "sans-serif" => ".SystemUIFont",
+        family => family,
     }
-    let ui = current(cx).ui;
+}
+
+/// Pushes the active preset into gpui-component, so its widgets match. Also call it after changing
+/// the interface font.
+pub fn apply(cx: &mut App) {
+    let preset = current(cx);
+    let mode = if preset.light {
+        ThemeMode::Light
+    } else {
+        ThemeMode::Dark
+    };
+    Theme::change(mode, None, cx);
+    let ui = preset.ui;
+    FOCUS.store(ui.accent, Ordering::Relaxed);
+    let font = SharedString::from(ui_font(&settings::get(cx).app_font_family).to_string());
     let color = |hex: u32| -> Hsla { rgb(hex).into() };
     Theme::update(cx, |theme| {
+        theme.font_family = font;
         let c = &mut theme.colors;
         c.background = color(ui.app);
-        c.foreground = color(TEXT);
+        c.foreground = color(ui.text);
         c.border = color(ui.line);
         c.input = color(ui.line);
         c.popover = color(ui.surface_subtle);
-        c.popover_foreground = color(TEXT);
+        c.popover_foreground = color(ui.text);
         c.muted = color(ui.surface);
-        c.muted_foreground = color(TEXT_MUTED);
+        c.muted_foreground = color(ui.text_muted);
         c.accent = color(ui.hover);
-        c.accent_foreground = color(TEXT);
+        c.accent_foreground = color(ui.text);
         c.secondary = color(ui.surface);
         c.secondary_hover = color(ui.hover);
-        c.secondary_foreground = color(TEXT);
-        c.primary = color(PRIMARY);
+        c.secondary_active = color(ui.hover);
+        c.secondary_foreground = color(ui.text);
+        c.primary = color(ui.primary);
+        c.primary_hover = color(ui.primary).opacity(0.9);
+        c.primary_active = color(ui.primary).opacity(0.8);
         c.primary_foreground = color(0xffffff);
-        c.ring = color(ACCENT);
+        c.ring = color(ui.accent);
+        c.caret = color(ui.text);
+        c.selection = color(ui.accent).opacity(0.3);
+        c.link = color(ui.accent);
+        c.danger = color(ui.danger);
+        c.danger_hover = color(ui.danger).opacity(0.9);
+        c.danger_active = color(ui.danger).opacity(0.8);
+        c.danger_foreground = color(ui.app);
     });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{preset, PRESETS};
+    use super::{preset, ui_font, PRESETS};
+
+    fn contrast(a: u32, b: u32) -> f64 {
+        let luminance = |colour: u32| {
+            let channel = |shift: u32| {
+                let v = f64::from((colour >> shift) & 0xff) / 255.;
+                if v <= 0.03928 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn added_themes_are_readable() {
+        for id in ["daylight", "high-contrast", "ember"] {
+            let theme = preset(id);
+            assert_eq!(theme.id, id);
+            let ui = theme.ui;
+            for background in [ui.app, ui.surface, ui.surface_subtle, ui.hover] {
+                for text in [
+                    ui.text,
+                    ui.text_dim,
+                    ui.text_muted,
+                    ui.accent,
+                    ui.success,
+                    ui.warning,
+                    ui.danger,
+                ] {
+                    assert!(
+                        contrast(text, background) >= 4.5,
+                        "{id}: {text:06x} on {background:06x}"
+                    );
+                }
+            }
+            assert!(contrast(0xffffff, ui.primary) >= 4.5, "{id}: primary");
+            for colour in theme.terminal.ansi {
+                assert!(
+                    contrast(colour, theme.terminal.background) >= 4.5,
+                    "{id}: ansi {colour:06x}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn interface_font_takes_the_first_family() {
+        assert_eq!(ui_font("\"Inter\", sans-serif"), "Inter");
+        assert_eq!(ui_font("-apple-system, Roboto"), ".SystemUIFont");
+    }
 
     #[test]
     fn unknown_theme_falls_back_to_the_default() {
