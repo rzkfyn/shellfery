@@ -21,7 +21,7 @@ use super::paint::{Metrics, RowCache};
 use super::scrollbar;
 use super::sessions::{self, Shared, Terminals};
 use crate::common::events::{self, AppEvent};
-use crate::common::settings::{self, ViewMode};
+use crate::common::settings::ViewMode;
 use crate::common::state::{self, Panel};
 use crate::common::theme;
 
