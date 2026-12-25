@@ -80,7 +80,7 @@ pub(super) fn files(out: &mut Out, facts: &Facts) {
     }
     for path in facts.all("immutable") {
         out.fix(
-            true,
+            false,
             "A system file is locked against changes",
             path,
             "Intruders lock their files so they cannot be removed. Some hardening tools do the same.",

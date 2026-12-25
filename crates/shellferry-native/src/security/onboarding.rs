@@ -107,7 +107,8 @@ impl Onboarding {
                     Ok(codes) => {
                         view.codes = Some(codes);
                         guard::set_biometric(true, cx);
-                        guard::refresh(cx);
+                        // Not re-read from disk: the read could overtake the write.
+                        guard::update(cx, |s| s.totp.has_backup_codes = true);
                     }
                     Err(e) => view.error = Some(e),
                 }

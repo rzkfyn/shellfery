@@ -116,7 +116,7 @@ fn locked_files_and_sniffing_are_flagged() {
         None,
     );
     assert_eq!(report.fixes.len(), 2);
-    assert!(report.fixes.iter().all(|f| f.intrusion));
+    assert!(report.fixes.iter().all(|f| !f.intrusion));
 }
 
 #[test]
