@@ -18,7 +18,7 @@ mod settings_dialog;
 mod status_bar;
 mod theme_picker;
 mod update;
-mod widgets;
+pub mod widgets;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;

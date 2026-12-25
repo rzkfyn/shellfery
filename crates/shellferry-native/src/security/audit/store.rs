@@ -246,6 +246,22 @@ mod tests {
     }
 
     #[test]
+    fn the_first_item_of_a_category_is_a_change_only_if_it_was_looked_at() {
+        let mut empty = saved(&[ALICE], true);
+        empty.follow(None);
+        let mut added = saved(&[ALICE, KEY_A], true);
+        added.follow(Some(&empty));
+        assert_eq!(added.changes.as_ref().unwrap().len(), 1);
+        assert!(added.changes.as_ref().unwrap()[0].starts_with("New SSH key"));
+
+        let mut unread = saved(&[ALICE, "X\tSSH keys\tssh-keygen is not installed"], true);
+        unread.follow(None);
+        let mut read = saved(&[ALICE, KEY_A], true);
+        read.follow(Some(&unread));
+        assert_eq!(read.changes, Some(Vec::new()));
+    }
+
+    #[test]
     fn verdict_and_badge_follow_the_answers() {
         let report = saved(
             &["R\taccepted\t2026-01-02T03:04:05+00:00 h sshd[1]: Accepted publickey for a from 203.0.113.5 port 1 ssh2"],

@@ -2,10 +2,11 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
-use gpui_kit::component::{Icon, Sizable as _, WindowExt as _};
+use gpui_kit::component::{Icon, WindowExt as _};
 use gpui_kit::*;
 
 use crate::common::theme;
+use crate::shell::widgets as controls;
 
 pub const BIOMETRIC_NAME: &str = if cfg!(target_os = "macos") {
     "Touch ID"
@@ -21,15 +22,13 @@ pub const AMBER: (u32, u32) = (0xd97706, 0xf59e0b);
 pub const ROSE: (u32, u32) = (0xe11d48, 0xf43f5e);
 
 pub fn solid_button(id: &'static str, shade: (u32, u32), cx: &App) -> Button {
-    Button::new(id)
-        .custom(
-            ButtonCustomVariant::new(cx)
-                .color(rgb(shade.0).into())
-                .foreground(rgb(0xffffff).into())
-                .hover(rgb(shade.1).into())
-                .active(rgb(shade.0).into()),
-        )
-        .small()
+    controls::button(id).custom(
+        ButtonCustomVariant::new(cx)
+            .color(rgb(shade.0).into())
+            .foreground(rgb(0xffffff).into())
+            .hover(rgb(shade.1).into())
+            .active(rgb(shade.0).into()),
+    )
 }
 
 pub fn icon(name: IconName, color: u32) -> Icon {
@@ -106,10 +105,9 @@ pub fn header(title: &'static str, subtitle: impl IntoElement, closable: bool, c
                 .child(subtitle),
         )
         .children(closable.then(|| {
-            Button::new("close-dialog")
-                .ghost()
-                .small()
+            controls::icon_button("close-dialog")
                 .icon(IconName::X)
+                .accessibility_label("Close")
                 .tooltip("Close")
                 .on_click(|_, window, cx| window.close_dialog(cx))
         }))

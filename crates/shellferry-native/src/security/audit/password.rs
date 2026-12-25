@@ -2,13 +2,14 @@
 
 use std::sync::mpsc::Sender;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Sizable as _, WindowExt as _};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;
 
 use crate::security::modal::{self, Modal};
 use crate::security::widgets;
+use crate::shell::widgets as controls;
 
 struct Password {
     input: Entity<InputState>,
@@ -20,16 +21,6 @@ struct Password {
 pub fn ask(wrong: bool, reply: Sender<String>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| {
         let input = cx.new(|cx| InputState::new(window, cx).masked(true));
-        cx.subscribe_in(
-            &input,
-            window,
-            |view: &mut Password, _, event, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    view.submit(window, cx);
-                }
-            },
-        )
-        .detach();
         Password {
             input,
             reply: Some(reply),
@@ -63,6 +54,10 @@ impl Modal for Password {
     fn focus_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |input, cx| input.focus(window, cx));
     }
+
+    fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.submit(window, cx);
+    }
 }
 
 impl Render for Password {
@@ -82,15 +77,14 @@ impl Render for Password {
                 self.wrong
                     .then(|| widgets::error_box("sudo did not accept that. The password is wrong, or this account may not use sudo.", cx)),
             )
-            .child(Input::new(&self.input).aria_label("sudo password"))
+            .child(controls::input(&self.input, cx).aria_label("sudo password"))
             .child(
                 div()
                     .flex()
                     .justify_end()
                     .gap_2()
                     .child(
-                        Button::new("password-cancel")
-                            .small()
+                        controls::button("password-cancel")
                             .label("Cancel")
                             .on_click(cx.listener(|view, _, window, cx| {
                                 view.reply = None;
@@ -98,9 +92,8 @@ impl Render for Password {
                             })),
                     )
                     .child(
-                        Button::new("password-ok")
+                        controls::button("password-ok")
                             .primary()
-                            .small()
                             .label("Continue")
                             .on_click(cx.listener(|view, _, window, cx| view.submit(window, cx))),
                     ),

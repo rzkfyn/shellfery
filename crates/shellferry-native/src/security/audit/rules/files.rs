@@ -117,7 +117,7 @@ pub(super) fn files(out: &mut Out, facts: &Facts) {
     ] {
         let lines: Vec<&str> = facts.all(kind).collect();
         if !lines.is_empty() {
-            out.info(title, format!("{} files", lines.len()), lines.join("\n"));
+            out.info(title, count(lines.len(), "file"), lines.join("\n"));
         }
     }
     if let Some(count) = facts.first("suidskipped").filter(|&n| n != "0") {
@@ -178,17 +178,17 @@ pub(super) fn services(out: &mut Out, facts: &Facts) {
         .filter_map(|l| {
             let mut fields = l.split('\t');
             Some(format!(
-                "{}  {} packets, {} ports",
+                "{}  {}, {}",
                 fields.next()?,
-                fields.next()?,
-                fields.next()?
+                count(fields.next()?, "packet"),
+                count(fields.next()?, "port")
             ))
         })
         .collect();
     if !scans.is_empty() {
         out.info(
             "Scanners blocked by the firewall",
-            format!("{} busiest sources in 14 days", scans.len()),
+            format!("{} in 14 days", count(scans.len(), "busiest source")),
             scans.join("\n"),
         );
     }

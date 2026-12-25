@@ -4,9 +4,9 @@
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::dialog::DialogId;
-use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _};
+use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use shellferry_core::{biometrics, totp};
@@ -16,6 +16,7 @@ use super::modal::{self, Modal};
 use super::two_factor;
 use super::widgets::{self, BIOMETRIC_NAME};
 use crate::common::{jobs, theme};
+use crate::shell::widgets as controls;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Onboarded {
@@ -187,8 +188,7 @@ impl Onboarding {
                     .flex()
                     .justify_between()
                     .child(
-                        Button::new("onboard-copy")
-                            .small()
+                        controls::button("onboard-copy")
                             .icon(if self.copied { IconName::Check } else { IconName::Copy })
                             .label(if self.copied { "Copied!" } else { "Copy All Codes" })
                             .on_click(cx.listener(move |view, _, _, cx| {
@@ -210,7 +210,7 @@ impl Onboarding {
 
 impl Modal for Onboarding {
     fn dismissible(&self) -> bool {
-        self.codes.is_none()
+        self.codes.is_none() && !self.busy
     }
 }
 
@@ -223,7 +223,7 @@ impl Render for Onboarding {
         let header = widgets::header(
             "Setup App Protection",
             widgets::muted("Required before saving credentials to disk", cx),
-            true,
+            self.dismissible(),
             cx,
         );
         let biometric_note = if !available {
@@ -279,9 +279,8 @@ impl Render for Onboarding {
                         .justify_between()
                         .child(widgets::muted("Just doing a quick test?", cx))
                         .child(
-                            Button::new("onboard-transient")
+                            controls::button("onboard-transient")
                                 .link()
-                                .small()
                                 .label("Connect without saving")
                                 .disabled(self.busy)
                                 .on_click(cx.listener(|view, _, window, cx| {

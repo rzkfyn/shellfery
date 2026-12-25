@@ -5,7 +5,7 @@ use std::time::Duration;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -15,6 +15,9 @@ use super::guard;
 use super::modal::{self, Modal};
 use super::widgets;
 use crate::common::{connections, jobs, state, theme};
+use crate::shell::widgets as controls;
+
+const LOCKED_OUT: &str = "Too many failed attempts. Vault unlock locked for 30 seconds.";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
@@ -67,13 +70,20 @@ fn check_new(new: &str, confirm: &str, label: &str) -> Result<(), String> {
     }
 }
 
-fn field(label: &'static str, input: &Entity<InputState>) -> Div {
+/// The lockout message goes when the lockout does; any other error stays.
+fn end_lockout(error: &mut Option<String>) {
+    if error.as_deref() == Some(LOCKED_OUT) {
+        *error = None;
+    }
+}
+
+fn field(label: &'static str, input: &Entity<InputState>, cx: &App) -> Div {
     div()
         .flex()
         .flex_col()
         .gap_1()
         .child(label)
-        .child(Input::new(input).small().aria_label(label))
+        .child(controls::input(input, cx).aria_label(label))
 }
 
 impl VaultDialog {
@@ -86,15 +96,15 @@ impl VaultDialog {
                     .placeholder(placeholder)
                     .masked(masked)
             });
-            cx.subscribe_in(&state, window, |view, _, event, window, cx| match event {
-                InputEvent::Change => cx.notify(),
-                InputEvent::PressEnter { .. } => view.submit(window, cx),
-                _ => {}
+            cx.subscribe_in(&state, window, |_, _, event, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
             })
             .detach();
             state
         };
-        Self {
+        let view = Self {
             mode: mode_for(&connections::read(cx).vault_status),
             current: input("••••••••", true, cx),
             new: input("At least 6 characters", true, cx),
@@ -107,7 +117,12 @@ impl VaultDialog {
             busy: false,
             error: None,
             success: None,
+        };
+        // Reopened while locked out: the wait still has to count down.
+        if security.read(cx).vault_wait() > 0 {
+            view.count_down(cx);
         }
+        view
     }
 
     fn value(input: &Entity<InputState>, cx: &App) -> String {
@@ -243,15 +258,13 @@ impl VaultDialog {
                     match result {
                         Ok(()) => window.close_dialog(cx),
                         Err(_) if left == 0 => {
-                            view.error = Some(
-                                "Too many failed attempts. Vault unlock locked for 30 seconds."
-                                    .into(),
-                            );
+                            view.error = Some(LOCKED_OUT.into());
                             view.count_down(cx);
                         }
                         Err(e) => {
                             view.error = Some(format!(
-                                "{e} ({left} attempts remaining before temporary lockout)"
+                                "{e} ({left} attempt{} remaining before temporary lockout)",
+                                if left == 1 { "" } else { "s" }
                             ))
                         }
                     }
@@ -265,9 +278,13 @@ impl VaultDialog {
     fn count_down(&self, cx: &mut Context<Self>) {
         cx.spawn(async move |view, cx| loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
-            let waiting = view.update(cx, |_, cx| {
+            let waiting = view.update(cx, |view, cx| {
+                let waiting = guard::read(cx).is_some_and(|s| s.vault_wait() > 0);
+                if !waiting {
+                    end_lockout(&mut view.error);
+                }
                 cx.notify();
-                guard::read(cx).is_some_and(|s| s.vault_wait() > 0)
+                waiting
             });
             if !matches!(waiting, Ok(true)) {
                 return;
@@ -316,17 +333,17 @@ impl VaultDialog {
         } else if self.mode == Mode::Recover {
             widgets::solid_button("vault-submit", widgets::AMBER, cx)
         } else {
-            Button::new("vault-submit").primary().small()
+            controls::button("vault-submit").primary()
         };
         div()
             .flex()
             .justify_end()
             .gap_2()
             .child(
-                Button::new("vault-cancel")
+                controls::button("vault-cancel")
                     .ghost()
-                    .small()
                     .label("Cancel")
+                    .disabled(self.busy)
                     .on_click(|_, window, cx| window.close_dialog(cx)),
             )
             .child(
@@ -338,9 +355,8 @@ impl VaultDialog {
     }
 
     fn link(&self, label: &'static str, mode: Mode, cx: &mut Context<Self>) -> Button {
-        Button::new(label)
+        controls::button(label)
             .link()
-            .small()
             .label(label)
             .on_click(cx.listener(move |view, _, window, cx| view.switch(mode, window, cx)))
     }
@@ -366,7 +382,7 @@ impl VaultDialog {
                         cx,
                     ))
                 })
-                .child(field("Master Password", &self.current))
+                .child(field("Master Password", &self.current, cx))
                 .map(messages)
                 .child(
                     div()
@@ -394,10 +410,10 @@ impl VaultDialog {
                     "Enter your existing master password and set a new one."
                 })
                 .when(status.is_encrypted, |f| {
-                    f.child(field("Current Master Password", &self.current))
+                    f.child(field("Current Master Password", &self.current, cx))
                 })
-                .child(field("New Master Password", &self.new))
-                .child(field("Confirm New Password", &self.confirm))
+                .child(field("New Master Password", &self.new, cx))
+                .child(field("Confirm New Password", &self.confirm, cx))
                 .map(messages)
                 .child(self.actions(
                     match (self.busy, setup) {
@@ -413,7 +429,7 @@ impl VaultDialog {
                 let ready = filled(&self.current, cx);
                 form.child(widgets::error_box(
                     "Warning: Disabling the vault will save your profiles in unencrypted plaintext on disk.", cx))
-                .child(field("Current Master Password", &self.current))
+                .child(field("Current Master Password", &self.current, cx))
                 .map(messages)
                 .child(self.actions(
                     if self.busy { "Decrypting..." } else { "Disable & Decrypt Vault" },
@@ -426,10 +442,10 @@ impl VaultDialog {
                     !self.recovery.read(cx).value().trim().is_empty() && filled(&self.new, cx);
                 form.child(widgets::warning_box(
                     "Emergency Vault Recovery. Enter your emergency recovery key to regain access to your encrypted connection profiles and set a new master password.", cx))
-                .child(field("Emergency Recovery Key", &self.recovery))
-                .child(field("2FA Authenticator Code (Optional / if 2FA is active)", &self.code))
-                .child(field("New Master Password", &self.new))
-                .child(field("Confirm New Password", &self.confirm))
+                .child(field("Emergency Recovery Key", &self.recovery, cx))
+                .child(field("2FA Authenticator Code (Optional / if 2FA is active)", &self.code, cx))
+                .child(field("New Master Password", &self.new, cx))
+                .child(field("Confirm New Password", &self.confirm, cx))
                 .map(messages)
                 .child(
                     div()
@@ -489,7 +505,7 @@ impl VaultDialog {
                         ),
                 )
                 .child(
-                    Checkbox::new("key-saved")
+                    Checkbox::new("key-saved").xsmall()
                         .label("I have copied and securely saved this recovery key.")
                         .checked(self.saved)
                         .on_click(cx.listener(|view, checked: &bool, _, cx| {
@@ -499,9 +515,8 @@ impl VaultDialog {
                 )
                 .child(
                     div().flex().justify_end().child(
-                        Button::new("key-done")
+                        controls::button("key-done")
                             .primary()
-                            .small()
                             .label("Done")
                             .disabled(!self.saved)
                             .on_click(|_, window, cx| window.close_dialog(cx)),
@@ -514,7 +529,15 @@ impl VaultDialog {
 
 impl Modal for VaultDialog {
     fn dismissible(&self) -> bool {
-        self.mode != Mode::ShowKey
+        // Not while busy either: the key that is being made could never be shown.
+        self.mode != Mode::ShowKey && !self.busy
+    }
+
+    fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The key screen closes by its button only, and `success` is about to close by itself.
+        if self.success.is_none() {
+            self.submit(window, cx);
+        }
     }
 
     fn focus_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -529,7 +552,7 @@ impl Modal for VaultDialog {
 }
 
 impl Render for VaultDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let status = connections::read(cx).vault_status.clone();
         let (color, label) = match (status.is_encrypted, status.is_unlocked) {
             (false, _) => (theme::current(cx).ui.text_muted, "Unencrypted (Plaintext)"),
@@ -539,7 +562,7 @@ impl Render for VaultDialog {
         let header = widgets::header(
             "Master Password Vault",
             widgets::status(color, label),
-            self.mode != Mode::ShowKey,
+            self.dismissible(),
             cx,
         );
         let tabs = (status.is_encrypted
@@ -552,9 +575,8 @@ impl Render for VaultDialog {
                     (Mode::Remove, "Disable Vault"),
                 ]
                 .map(|(mode, label)| {
-                    Button::new(label)
+                    controls::button(label)
                         .ghost()
-                        .small()
                         .flex_1()
                         .label(label)
                         .selected(self.mode == mode)
@@ -574,7 +596,7 @@ impl Render for VaultDialog {
             .child(
                 div()
                     .id("vault-body")
-                    .max_h(px(480.))
+                    .max_h(controls::dialog_height(window, 480.) - px(110.))
                     .overflow_y_scroll()
                     .child(body),
             )
@@ -585,7 +607,7 @@ impl Render for VaultDialog {
 mod tests {
     use shellferry_core::vault::VaultStatus;
 
-    use super::{check_new, mode_for, Mode};
+    use super::{check_new, end_lockout, mode_for, Mode, LOCKED_OUT};
 
     #[test]
     fn the_dialog_opens_on_the_right_page() {
@@ -597,6 +619,16 @@ mod tests {
         assert!(mode_for(&status(false, true)) == Mode::Setup);
         assert!(mode_for(&status(true, false)) == Mode::Unlock);
         assert!(mode_for(&status(true, true)) == Mode::Change);
+    }
+
+    #[test]
+    fn only_the_lockout_message_ends_with_the_lockout() {
+        let mut error = Some(LOCKED_OUT.to_string());
+        end_lockout(&mut error);
+        assert_eq!(error, None);
+        let mut error = Some("Emergency recovery key is required.".to_string());
+        end_lockout(&mut error);
+        assert!(error.is_some());
     }
 
     #[test]
