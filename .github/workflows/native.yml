@@ -67,6 +67,26 @@ jobs:
         working-directory: crates/shellferry-native
         run: cargo build --release --locked --target ${{ matrix.target }}
 
+      # Unit tests never open the window, so a crash at launch would pass them.
+      - name: Start the app
+        if: matrix.test
+        shell: bash
+        env:
+          ZED_ALLOW_EMULATED_GPU: 1
+        run: |
+          run=""
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y xvfb mesa-vulkan-drivers
+            run="xvfb-run -a"
+          fi
+          $run crates/shellferry-native/target/${{ matrix.target }}/release/shellferry-native > start.log 2>&1 &
+          pid=$!
+          sleep 20
+          cat start.log
+          kill -0 $pid
+          ! grep -q panicked start.log
+          kill $pid || true
+
       - name: Read the version
         shell: bash
         run: |
