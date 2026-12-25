@@ -129,6 +129,7 @@ impl Fixture {
         let options = ConnectOptions {
             known_hosts: Some(self.known_hosts.clone()),
             timeout_ms: TIMEOUT_MS,
+            ..Default::default()
         };
         connect_ssh_with(event_sink(self.app.handle().clone()), &self.manager, config, &options)?;
         let session = self.manager.get_session(id).unwrap();
@@ -216,6 +217,7 @@ fn silent_peer_times_out() {
     let options = ConnectOptions {
         known_hosts: None,
         timeout_ms: 1_000,
+        ..Default::default()
     };
     let start = Instant::now();
     let result = ssh::connect_ssh_with(event_sink(app.handle().clone()), &SessionManager::new(), config, &options);
@@ -304,6 +306,7 @@ fn replacing_a_dead_session_does_not_close_the_new_one() {
     let options = ConnectOptions {
         known_hosts: Some(fx2.local.join("known_hosts")),
         timeout_ms: TIMEOUT_MS,
+        ..Default::default()
     };
     connect_ssh_with(event_sink(fx.app.handle().clone()), &fx.manager, config, &options).unwrap();
 
