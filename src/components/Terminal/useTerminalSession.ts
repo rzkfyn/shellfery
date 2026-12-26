@@ -19,8 +19,10 @@ import { shouldProcessPaste } from './pasteTracker';
 import {
   applyShiftArrowSelection,
   clearKeyboardSelection,
+  selectionKey,
   KeyboardSelectionState,
 } from './terminalSelection';
+import { isMac } from '../../utils/platform';
 
 export function shouldSyncResizeAfterReconnect(
   previousStatus: string | undefined,
@@ -152,18 +154,13 @@ export function useTerminalSession(
     term.attachCustomKeyEventHandler((event: KeyboardEvent) => {
       const isCtrlOrCmd = event.ctrlKey || event.metaKey;
 
-      // Shift + Arrow keys: Block/select text without sending VT escape sequences (which leak A, B, C, D)
-      if (
-        event.type === 'keydown' &&
-        event.shiftKey &&
-        (event.key === 'ArrowLeft' ||
-          event.key === 'ArrowRight' ||
-          event.key === 'ArrowUp' ||
-          event.key === 'ArrowDown')
-      ) {
+      // Shift + Arrow/Home/End: select text without sending VT escape sequences (which leak
+      // A, B, C, D, H, F). Ctrl (macOS: Option) selects by word.
+      const selecting = event.type === 'keydown' ? selectionKey(event, isMac) : null;
+      if (selecting) {
         event.preventDefault();
         event.stopPropagation();
-        applyShiftArrowSelection(term, event.key, keyboardSelectionRef);
+        applyShiftArrowSelection(term, selecting, keyboardSelectionRef);
         return false;
       }
 
@@ -174,7 +171,9 @@ export function useTerminalSession(
         (event.key === 'ArrowLeft' ||
           event.key === 'ArrowRight' ||
           event.key === 'ArrowUp' ||
-          event.key === 'ArrowDown')
+          event.key === 'ArrowDown' ||
+          event.key === 'Home' ||
+          event.key === 'End')
       ) {
         clearKeyboardSelection(term, keyboardSelectionRef);
       }

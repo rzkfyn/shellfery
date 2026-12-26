@@ -3,19 +3,45 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{Selectable as _, Sizable as _};
+use gpui_kit::component::{Selectable as _, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::widgets::{self, icon};
-use super::{changelog, close_security, self_update, update, REPO_URL};
-use crate::common::settings::ViewMode;
+use super::{changelog, close_security, self_update, shortcuts, update, REPO_URL};
+use crate::common::settings::{self, ViewMode};
 use crate::common::state::{self, Panel, Session, Status};
 use crate::common::theme;
+use crate::terminal::Preset;
+
+/// Narrower windows with a session have no room for the keymap's name.
+// ponytail: a fixed width, not a measurement; measure if the bar gains more entries.
+const NAMED_FROM: f32 = 1000.;
 
 pub struct StatusBar {}
 
 impl StatusBar {
+    fn keymap(&self, named: bool, cx: &App) -> impl IntoElement {
+        let preset = Preset::current(settings::get(cx).keymap);
+        let (name, keys) = match preset {
+            Preset::Windows => ("Windows", "Ctrl+Shift+/"),
+            Preset::Linux => ("Linux", "Ctrl+Shift+/"),
+            Preset::Mac => ("macOS", "Cmd+/"),
+        };
+        Button::new("status-keymap")
+            .ghost()
+            .xsmall()
+            .icon(icon(IconName::Keyboard))
+            .accessibility_label("Keyboard shortcuts")
+            .tooltip(format!("Keyboard shortcuts ({keys})"))
+            .when(named, |button| button.child(small(name)))
+            .on_click(|_, window, cx| {
+                if !window.has_active_dialog(cx) {
+                    shortcuts::open(true, window, cx);
+                }
+            })
+    }
+
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&state::entity(cx), |_, _, cx| cx.notify())
             .detach();
@@ -172,13 +198,14 @@ fn small(text: impl Into<SharedString>) -> Div {
 }
 
 impl Render for StatusBar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = widgets::ui(cx);
         let current = theme::current(cx);
         let state = state::read(cx);
         let session = state.active_session().cloned();
         let view = state.view;
         let security = state.panel == Some(Panel::Security);
+        let named = session.is_none() || window.viewport_size().width >= px(NAMED_FROM);
 
         let left = div()
             .flex()
@@ -252,6 +279,7 @@ impl Render for StatusBar {
                     .text_color(rgb(ui.text_muted))
                     .child("UTF-8"),
             )
+            .child(self.keymap(named, cx))
             .child(
                 div()
                     .flex()

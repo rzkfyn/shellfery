@@ -43,6 +43,8 @@ pub struct Session {
     pub saved_id: Option<String>,
     pub bookmarks: Vec<ConnectionBookmark>,
     pub quick_commands: Vec<QuickCommand>,
+    /// The connection's "Original key codes" choice.
+    pub original_key_codes: bool,
     /// The shell's working directory as last reported with OSC 7, for terminal/SFTP sync.
     pub cwd: Option<String>,
 }
@@ -55,6 +57,7 @@ impl Session {
             saved_id: None,
             bookmarks: Vec::new(),
             quick_commands: Vec::new(),
+            original_key_codes: false,
             cwd: None,
         }
     }
@@ -65,6 +68,7 @@ impl Session {
             saved_id: Some(saved.id.clone()),
             bookmarks: saved.bookmarks.clone(),
             quick_commands: saved.quick_commands.clone(),
+            original_key_codes: saved.original_key_codes,
             ..Self::new(config)
         }
     }

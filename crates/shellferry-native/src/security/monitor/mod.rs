@@ -64,9 +64,11 @@ fn watch(sessions: &SessionManager, id: &str, stop: &AtomicBool, bus: &Bus<Messa
         let mut lines = Lines::default();
         let mut record = Vec::new();
         let mut heard = Instant::now();
+        let mut spoke = false;
         while !stop.load(Ordering::SeqCst) {
             let open = exec.poll(&mut lines)?;
             for line in lines.take() {
+                spoke = true;
                 match line.as_str() {
                     "@unsupported" => {
                         bus.send(Message::Unsupported);
@@ -90,6 +92,11 @@ fn watch(sessions: &SessionManager, id: &str, stop: &AtomicBool, bus: &Bus<Messa
                 }
             }
             if !open {
+                // No `sh` there at all, as with PowerShell or cmd.
+                if !spoke {
+                    bus.send(Message::Unsupported);
+                    return Ok(());
+                }
                 return Err("The monitor script stopped".into());
             }
             if heard.elapsed() > SILENCE {
@@ -300,7 +307,7 @@ impl MonitorPanel {
                 .into_any_element()
         };
         if shown.unsupported {
-            return note("This server is not supported: it has no /proc to read.");
+            return note("This server is not supported. Monitor needs Linux.");
         }
         if let Some(error) = &shown.error {
             return div()

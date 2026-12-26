@@ -24,7 +24,7 @@ export interface VersionDistanceResult {
 }
 
 const GITHUB_API_LATEST = 'https://api.github.com/repos/rzkfyn/openterm/releases/latest';
-const GITHUB_API_RELEASES = 'https://api.github.com/repos/rzkfyn/openterm/releases?per_page=15';
+const GITHUB_API_RELEASES = 'https://api.github.com/repos/rzkfyn/openterm/releases?per_page=100';
 const CHECK_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
 
 export function parseSemver(v: string): [number, number, number] | null {
@@ -113,12 +113,15 @@ export async function checkLatestRelease(
   }
 }
 
+/** The native app publishes `gpui-v*` releases in the same repository. */
+const isOwnRelease = (tag: unknown) => typeof tag === 'string' && tag.startsWith('v');
+
 function getCachedReleases(): ReleaseItem[] {
   if (typeof localStorage !== 'undefined') {
     const cached = localStorage.getItem('openterm_cached_releases');
     if (cached) {
       try {
-        return JSON.parse(cached) as ReleaseItem[];
+        return (JSON.parse(cached) as ReleaseItem[]).filter((r) => isOwnRelease(r.tagName));
       } catch {
         return [];
       }
@@ -164,7 +167,7 @@ export async function fetchReleasesList(force = false): Promise<ReleaseItem[]> {
     }
 
     const releases: ReleaseItem[] = data
-      .filter((item: any) => !item.draft)
+      .filter((item: any) => !item.draft && isOwnRelease(item.tag_name))
       .map((item: any) => ({
         id: item.id,
         tagName: item.tag_name || '',

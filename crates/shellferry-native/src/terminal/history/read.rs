@@ -10,12 +10,15 @@ use super::parse::{self, History};
 /// Far more than 5,000 ordinary entries.
 const TAIL: u64 = 2 * 1024 * 1024;
 
-/// `zsh` if the user's `/etc/passwd` entry says so.
-fn login_shell_is_zsh(passwd: &str, user: &str) -> bool {
+const SUPPORTED: &str = "Only bash and zsh history can be read.";
+
+/// From the user's `/etc/passwd` entry; empty where there is none to read.
+fn login_shell<'a>(passwd: &'a str, user: &str) -> &'a str {
     passwd
         .lines()
         .find(|line| line.split(':').next() == Some(user))
-        .is_some_and(|line| line.trim_end().ends_with("zsh"))
+        .and_then(|line| line.trim_end().rsplit(':').next())
+        .unwrap_or_default()
 }
 
 /// Drops the first line of a tail that started in the middle of the file.
@@ -47,8 +50,14 @@ pub fn read(manager: &SessionManager, session_id: &str, user: &str) -> Result<Hi
         // Only picks which file to try first, so a failed read is not an error.
         let _ = file.take(TAIL).read_to_end(&mut passwd);
     }
+    let passwd = String::from_utf8_lossy(&passwd);
+    let shell = login_shell(&passwd, user);
+    // An old bash history must not pass for the fish user's.
+    if shell.ends_with("fish") {
+        return Err(format!("History for fish is not supported. {SUPPORTED}"));
+    }
     let mut files = [(".bash_history", false), (".zsh_history", true)];
-    if login_shell_is_zsh(&String::from_utf8_lossy(&passwd), user) {
+    if shell.ends_with("zsh") {
         files.reverse();
     }
 
@@ -79,18 +88,19 @@ pub fn read(manager: &SessionManager, session_id: &str, user: &str) -> Result<Hi
         file.take(TAIL).read_to_end(&mut bytes).map_err(failed)?;
         return Ok(parse::parse(&whole_lines(bytes, start > 0), zsh));
     }
-    Err("No history file found (~/.bash_history or ~/.zsh_history).".into())
+    Err(format!("No history file found. {SUPPORTED}"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{login_shell_is_zsh, whole_lines};
+    use super::{login_shell, whole_lines};
 
     #[test]
     fn shell_and_tail() {
         let passwd = "root:x:0:0::/root:/bin/bash\nme:x:1:1::/home/me:/usr/bin/zsh\n";
-        assert!(login_shell_is_zsh(passwd, "me"));
-        assert!(!login_shell_is_zsh(passwd, "root"));
+        assert_eq!(login_shell(passwd, "me"), "/usr/bin/zsh");
+        assert_eq!(login_shell(passwd, "root"), "/bin/bash");
+        assert_eq!(login_shell("", "me"), "");
         assert_eq!(whole_lines(b"lf\nls\n".to_vec(), true), b"ls\n");
         assert_eq!(whole_lines(b"ls\n".to_vec(), false), b"ls\n");
     }

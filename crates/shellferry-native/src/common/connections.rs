@@ -159,6 +159,7 @@ fn apply_saved(sessions: &mut [Session], list: &[SavedConnection]) {
         if let Some(saved) = saved {
             session.bookmarks = saved.bookmarks.clone();
             session.quick_commands = saved.quick_commands.clone();
+            session.original_key_codes = saved.original_key_codes;
         }
     }
 }
@@ -277,6 +278,7 @@ mod tests {
                 label: command.into(),
                 command: command.into(),
             }],
+            original_key_codes: false,
             created_at: 0,
             updated_at: 0,
         };

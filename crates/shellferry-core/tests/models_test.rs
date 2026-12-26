@@ -57,6 +57,7 @@ fn test_saved_connection_with_folder_and_bookmarks() {
             }
         ],
         quick_commands: vec![],
+        original_key_codes: false,
         created_at: 1000,
         updated_at: 2000,
     };

@@ -35,6 +35,7 @@ struct Form {
     passphrase: Entity<InputState>,
     auth: AuthType,
     remember: bool,
+    original_keys: bool,
     bookmarks: Vec<Entry>,
     commands: Vec<Entry>,
     show: [bool; 2],
@@ -127,6 +128,7 @@ impl Form {
             auth: conn.map_or(AuthType::Password, |c| c.auth_type.clone()),
             remember: conn.is_none_or(|c| c.password.is_some() || c.passphrase.is_some()),
             show: [!bookmarks.is_empty(), !commands.is_empty()],
+            original_keys: conn.is_some_and(|c| c.original_key_codes),
             name,
             folder,
             host,
@@ -191,6 +193,7 @@ impl Form {
                     command: value(&e.inputs[1]),
                 })
                 .collect(),
+            original_key_codes: self.original_keys,
             created_at: self.editing.as_ref().map_or(0, |c| c.created_at),
             updated_at: 0,
         }
@@ -289,6 +292,7 @@ impl Form {
             let mut session = Session::new(config);
             session.bookmarks = profile.bookmarks.clone();
             session.quick_commands = profile.quick_commands.clone();
+            session.original_key_codes = profile.original_key_codes;
             session
         };
         // Kept alive until the outcome, so a closed dialog still saves the profile.
@@ -422,6 +426,22 @@ impl Form {
                         cx.notify();
                     })),
             )
+            .child(widgets::field(
+                "Terminal keys",
+                widgets::choices(
+                    &[("Standard", false), ("Original key codes", true)],
+                    self.original_keys,
+                    {
+                        let view = cx.entity();
+                        move |original, _, cx| {
+                            view.update(cx, |view, cx| {
+                                view.original_keys = original;
+                                cx.notify();
+                            })
+                        }
+                    },
+                ),
+            ))
     }
 }
 

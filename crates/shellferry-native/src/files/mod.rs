@@ -11,6 +11,7 @@ mod editor;
 mod format;
 mod headers;
 mod keys;
+pub use keys::SHORTCUTS as FILE_SHORTCUTS;
 mod menu;
 mod ops;
 mod pane;

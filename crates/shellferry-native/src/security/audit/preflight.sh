@@ -1,4 +1,7 @@
 preflight() {
+  # The checks are for Linux: nothing else is run elsewhere.
+  echo "os $(uname -s)"
+  [ "$(uname -s)" = Linux ] || return
   echo "uid $(id -u)"
   echo "user $(id -un)"
   echo "conn $SSH_CONNECTION"

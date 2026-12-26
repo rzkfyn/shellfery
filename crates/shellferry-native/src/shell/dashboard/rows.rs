@@ -158,6 +158,7 @@ mod tests {
             folder: folder.map(String::from),
             bookmarks: Vec::new(),
             quick_commands: Vec::new(),
+            original_key_codes: false,
             created_at: 0,
             updated_at: 0,
         }

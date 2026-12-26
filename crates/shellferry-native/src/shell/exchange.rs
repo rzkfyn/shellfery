@@ -187,6 +187,8 @@ fn server(node: Node, folder: &str) -> SavedConnection {
         folder: Some(folder.to_string()).filter(|f| !f.is_empty()),
         bookmarks,
         quick_commands: Vec::new(),
+        // Our own element; FileZilla skips it.
+        original_key_codes: text_of(node, "OriginalKeyCodes") == Some("1"),
         host,
         created_at: 0,
         updated_at: 0,
@@ -228,6 +230,9 @@ pub fn to_filezilla(connections: &[SavedConnection]) -> String {
             tag(&mut xml, "\t\t\t", "Keyfile", key);
         }
         tag(&mut xml, "\t\t\t", "Name", &conn.name);
+        if conn.original_key_codes {
+            tag(&mut xml, "\t\t\t", "OriginalKeyCodes", "1");
+        }
         for bookmark in &conn.bookmarks {
             xml.push_str("\t\t\t<Bookmark>\n");
             tag(&mut xml, "\t\t\t\t", "Name", &bookmark.name);
@@ -269,10 +274,12 @@ mod tests {
     #[test]
     fn both_formats_round_trip() {
         let json = r#"[{"host":"example.invalid","username":"a&b","password":"pä<ss",
-            "folder":"Work","bookmarks":[{"name":"web","remotePath":"/var/www"}]}]"#;
+            "folder":"Work","originalKeyCodes":true,"bookmarks":[{"name":"web","remotePath":"/var/www"}]}]"#;
         let read = parse("backup.json", json).unwrap();
         assert_eq!((read[0].port, &read[0].name[..]), (22, "example.invalid"));
         assert_eq!(read[0].auth_type, AuthType::Password);
+        let old = parse("old.json", r#"{"host":"example.invalid"}"#).unwrap();
+        assert!(!old[0].original_key_codes);
 
         for (file, text) in [
             ("sites.xml", to_filezilla(&read)),
@@ -281,6 +288,7 @@ mod tests {
             let again = parse(file, &text).unwrap();
             assert_eq!(again.len(), 1, "{file}");
             assert_eq!(again[0].username, "a&b");
+            assert!(again[0].original_key_codes, "{file}");
             assert_eq!(again[0].password.as_deref(), Some("pä<ss"));
             assert_eq!(again[0].folder.as_deref(), Some("Work"));
             assert_eq!(
