@@ -58,6 +58,28 @@ impl SessionManager {
         }
     }
 
+    /// Puts `session`, now with SFTP, in place of its shell-only first version. If that one was
+    /// closed or replaced meanwhile, the new connections are dropped.
+    pub fn complete_session(&self, session: ActiveSession) {
+        {
+            let mut map = self.sessions.lock();
+            if let Some(stored) = map.get_mut(&session.id) {
+                if Arc::ptr_eq(&stored.is_alive, &session.is_alive) {
+                    // Both share everything but the SFTP side, so nothing is torn down.
+                    *stored = Arc::new(session);
+                    return;
+                }
+            }
+        }
+        std::thread::spawn(move || {
+            // Dead sockets keep the libssh2 drops from blocking.
+            for socket in &session.sockets {
+                let _ = socket.shutdown(Shutdown::Both);
+            }
+            drop(session);
+        });
+    }
+
     pub fn get_session(&self, session_id: &str) -> Option<Arc<ActiveSession>> {
         let map = self.sessions.lock();
         map.get(session_id).cloned()

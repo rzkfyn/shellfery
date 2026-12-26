@@ -95,6 +95,9 @@ pub fn connect_ssh_with(
         .unwrap_or_else(|| Uuid::new_v4().to_string());
 
     let (sess, shell_socket) = open_session(&config, opts)?;
+    let shell_only = shell_socket
+        .try_clone()
+        .map_err(|e| format!("Failed to share the connection: {}", e))?;
 
     // 4. Open Interactive PTY Channel
     let mut channel = sess
@@ -104,28 +107,6 @@ pub fn connect_ssh_with(
     channel
         .request_pty("xterm-256color", None, Some((80, 24, 0, 0)))
         .map_err(|e| format!("Failed to request PTY: {}", e))?;
-
-    let is_alive = Arc::new(AtomicBool::new(true));
-
-    // Connect an isolated SSH session for SFTP. Before the shell starts: a program may ask the
-    // terminal something at login, and the answer needs the stored session (fish waits 2 s for it).
-    let sftp_result = open_session(&config, opts).and_then(|(sftp_sess, socket)| {
-        let sftp = sftp_sess.sftp().map_err(|e| e.to_string())?;
-        Ok((sftp_sess, sftp, socket))
-    });
-    let mut sockets = vec![shell_socket];
-    let (sftp_session, sftp, sftp_error) = match sftp_result {
-        Ok((sftp_sess, sftp, socket)) => {
-            sockets.push(socket);
-            let sftp = Arc::new(Mutex::new(sftp));
-            spawn_sftp_heartbeat(Arc::downgrade(&sftp), is_alive.clone());
-            (Some(Arc::new(Mutex::new(sftp_sess))), Some(sftp), None)
-        }
-        Err(e) => {
-            eprintln!("[ShellFerry] SFTP initialization skipped/failed: {}", e);
-            (None, None, Some(e))
-        }
-    };
 
     channel
         .shell()
@@ -137,6 +118,7 @@ pub fn connect_ssh_with(
     // Switch PTY channel to non-blocking so read() doesn't hang the thread/session
     sess.set_blocking(false);
 
+    let is_alive = Arc::new(AtomicBool::new(true));
     let is_alive_reader = is_alive.clone();
     let is_alive_writer = is_alive.clone();
 
@@ -294,24 +276,43 @@ pub fn connect_ssh_with(
         }
     });
 
-    // 7. Store Active Session in Manager
-    let active_session = ActiveSession {
+    // 7. Store Active Session in Manager. Before SFTP connects: a program may ask the terminal
+    // something at login, and the answer needs the stored session (fish waits 2 s for it).
+    let with_sftp = |sockets, sftp_session, sftp, sftp_error| ActiveSession {
         id: session_id.clone(),
-        name: config.name,
-        session: sess_arc,
-        channel: channel_arc,
+        name: config.name.clone(),
+        session: sess_arc.clone(),
+        channel: channel_arc.clone(),
         sftp_session,
         sftp,
         sftp_error,
-        pty_write_tx: Some(write_tx),
-        is_alive,
-        torn_down,
+        pty_write_tx: Some(write_tx.clone()),
+        is_alive: is_alive.clone(),
+        torn_down: torn_down.clone(),
         sockets,
         transfer_channels: Default::default(),
     };
-
-    manager.insert_session(active_session);
+    manager.insert_session(with_sftp(vec![shell_only], None, None, Some("still connecting".into())));
     thread::spawn(read);
+
+    // Connect an isolated SSH session for SFTP
+    let sftp_result = open_session(&config, opts).and_then(|(sftp_sess, socket)| {
+        let sftp = sftp_sess.sftp().map_err(|e| e.to_string())?;
+        Ok((sftp_sess, sftp, socket))
+    });
+    let complete = match sftp_result {
+        Ok((sftp_sess, sftp, socket)) => {
+            let sftp = Arc::new(Mutex::new(sftp));
+            spawn_sftp_heartbeat(Arc::downgrade(&sftp), is_alive.clone());
+            let sftp_sess = Arc::new(Mutex::new(sftp_sess));
+            with_sftp(vec![shell_socket, socket], Some(sftp_sess), Some(sftp), None)
+        }
+        Err(e) => {
+            eprintln!("[ShellFerry] SFTP initialization skipped/failed: {}", e);
+            with_sftp(vec![shell_socket], None, None, Some(e))
+        }
+    };
+    manager.complete_session(complete);
 
     Ok(session_id)
 }
