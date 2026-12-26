@@ -1,166 +1,191 @@
-# ShellFerry
+<p align="center">
+  <img src="app-icon.svg" width="96" height="96" alt="" />
+</p>
+
+<h1 align="center">ShellFerry</h1>
 
 <p align="center">
-  <img src="app-icon.svg" width="96" height="96" alt="ShellFerry Logo" />
+  <strong>An SSH terminal and a dual-pane SFTP client in one window.</strong><br />
+  Open source, no account, for Windows, macOS and Linux.
 </p>
 
 <p align="center">
-  <strong>Fast, lightweight SSH terminal and dual-pane SFTP client.</strong><br />
-  Built on Tauri 2, Rust, React 19, and xterm.js. Native speed, zero Electron bloat.
+  <a href="https://github.com/rzkfyn/shellfery/releases/latest"><img src="https://img.shields.io/github/v/release/rzkfyn/shellfery?style=flat-square&label=ShellFerry" alt="Latest ShellFerry release" /></a>
+  <a href="https://github.com/rzkfyn/shellfery/releases?q=gpui-v&expanded=true"><img src="https://img.shields.io/github/v/release/rzkfyn/shellfery?style=flat-square&label=Native%20preview&include_prereleases&filter=gpui-v*&color=orange" alt="Latest ShellFerry Native preview" /></a>
+  <img src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-blue?style=flat-square" alt="Windows, macOS and Linux" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-yellow?style=flat-square" alt="Apache 2.0 license" /></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/rzkfyn/openterm/releases"><img src="https://img.shields.io/github/v/release/rzkfyn/openterm?style=flat-square" alt="Latest Release" /></a>
-  <img src="https://img.shields.io/badge/RAM-80--150MB-emerald?style=flat-square" alt="Memory Footprint" />
-  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?style=flat-square" alt="Platforms" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-yellow?style=flat-square" alt="License" /></a>
+  <a href="#download">Download</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#keyboard-shortcuts">Shortcuts</a> ·
+  <a href="#security-and-privacy">Security</a> ·
+  <a href="#development">Development</a>
 </p>
-
-> *Formerly OpenTerm. Renamed in v0.8.0. Data migrates automatically.*
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="ShellFerry Terminal and Dual-Pane SFTP Split View" width="100%" />
+  <img src="docs/native-split.png" alt="ShellFerry Native in Split view: a terminal on the left, local and remote files on the right" width="100%" />
 </p>
 
----
+## Two apps, one workspace
 
-## Downloads
+ShellFerry comes in two versions with the same layout and the same SSH and SFTP code.
 
-Download installers from [Latest Release](https://github.com/rzkfyn/openterm/releases/latest):
+| | ShellFerry | ShellFerry Native |
+| --- | --- | --- |
+| **Status** | Stable | Preview |
+| **Interface** | Tauri 2, React, xterm.js | [GPUI](https://www.gpui.rs/), drawn on the GPU without a WebView |
+| **Memory, one open session** ¹ | about 160 MB | about 45 MB |
+| **Terminal, SFTP, editor, vault** | Yes | Yes |
+| **Server monitor, shell history, security check** | No | Yes |
+| **Themes** | 5 | 8 |
+| **Future** | Fixes | New features |
 
-| Platform | Format |
-| --- | --- |
-| **Windows** | `.exe` / `.msi` (x64) |
-| **macOS** | `.dmg` (Apple Silicon) |
-| **Linux** | `.deb` / `.rpm` / `.AppImage` (x64) |
+**New here?** Take ShellFerry if you want the proven one, and ShellFerry Native if you want the lighter one with more tools and do not mind a preview. They can be installed side by side: each keeps its own settings, connections and updates. On first launch, Native offers to copy your connections and leaves the originals untouched.
 
-### ShellFerry Native (Preview)
+¹ Private memory of all the app's processes on Windows 11, connected and idle. ShellFerry was measured at v0.8.7, Native at v0.1.0, in separate tests. Your numbers will differ.
 
-The same workspace drawn with [GPUI](https://www.gpui.rs/) instead of a WebView. It adds a server **Monitor**, searchable shell **History**, a read-only **Security check**, more themes, and terminal shortcuts that follow your PC's system.
+## Download
 
-Download it from the [`gpui-v*` releases](https://github.com/rzkfyn/shellfery/releases?q=gpui-v&expanded=true):
+| | ShellFerry | ShellFerry Native (preview) |
+| --- | --- | --- |
+| **Windows** (x64) | `.exe` installer, `.msi` | `setup.exe`, portable `.zip` |
+| **macOS** (Apple silicon) | `.dmg` | `.dmg` |
+| **macOS** (Intel) | – | `.dmg`, never started by us yet |
+| **Linux** (x64) | `.deb`, `.rpm`, `.AppImage` | `.deb`, `.tar.gz` |
+| | **[Latest release](https://github.com/rzkfyn/shellfery/releases/latest)** | **[Native releases](https://github.com/rzkfyn/shellfery/releases?q=gpui-v&expanded=true)** |
 
-| Platform | Format |
-| --- | --- |
-| **Windows** | `setup.exe` / portable `.zip` (x64) |
-| **macOS** | `.dmg` (Apple Silicon, Intel) |
-| **Linux** | `.deb` / `.tar.gz` (x64) |
+Both apps offer new versions themselves and check the update's signature before installing it.
 
-It installs next to the regular app, keeps its own settings, connections and updates, and can copy your connections on first launch. The packages are not code-signed, so Windows and macOS show a warning. See the release notes for what has been tested.
+The Native packages are not code-signed, so Windows SmartScreen and macOS Gatekeeper warn on first start. On macOS, allow the app under **System Settings > Privacy & Security**.
 
----
+## Features
 
-## Comparison
+### Terminal
+- Several sessions in tabs, with find, zoom, clickable links and saved quick commands per connection.
+- Terminal, SFTP or both side by side, switched with one click.
+- Reconnects by itself after a dropped network or VPN: five attempts with growing waits, then a button.
+- The terminal's folder and the remote file pane can follow each other. This needs a small shell setting (OSC 7), and the app shows the lines to add.
 
-| Feature | ShellFerry | Termius | FileZilla | PuTTY |
-| --- | :---: | :---: | :---: | :---: |
-| **Terminal + SFTP Unified** | **Yes** | Yes | No (SFTP only) | No (SSH only) |
-| **Memory Footprint** | **80–150 MB** | 400–800 MB | 100–200 MB | ~30 MB |
-| **Runtime** | **Tauri 2 (Native Webview)** | Electron (Chromium) | C++ / wxWidgets | C / Win32 |
-| **Biometric & 2FA Vault** | **Yes** | Paid plan | No | No |
-| **License** | **Apache 2.0 (Open Source)** | Proprietary | Open Source | Open Source |
+### Files
+- Local and remote panes with folder trees, as in FileZilla. Drag files between them, or in from your file manager.
+- Transfers run on their own connection channels, so browsing stays responsive. On a conflict, choose to overwrite, overwrite if newer or if the size differs, rename, or skip.
+- Edit remote files in the built-in editor or in your own; saved changes are uploaded.
+- Search, bookmarks and visual permission (chmod) editing.
+- Import connections from FileZilla.
 
----
+### Only in ShellFerry Native
 
-## Key Features
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Monitor</strong><br />
+      CPU, memory, disk, network and the busiest processes. Needs a Linux server.<br /><br />
+      <img src="docs/native-monitor.png" alt="Monitor panel with CPU, memory, disk and network" width="100%" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>History</strong><br />
+      Search the server's bash or zsh history and star commands. A click only fills the prompt; you press Enter.<br /><br />
+      <img src="docs/native-history.png" alt="History panel with starred commands" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Security check</strong><br />
+      A read-only look for signs of intrusion, compared with the previous check. It cannot prove that a server is safe. Needs a Linux server.<br /><br />
+      <img src="docs/native-security.png" alt="Security check results" width="100%" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>Themes</strong><br />
+      Eight themes, including the light theme Daylight and a high-contrast one.<br /><br />
+      <img src="docs/native-daylight.png" alt="The Daylight theme" width="100%" />
+    </td>
+  </tr>
+</table>
 
-### ⚡ Performance & Core Engine
-- **Lightweight (80–150 MB RAM)**: Tauri 2 uses native OS webviews instead of bundling Chromium.
-- **Direct PTY Streaming**: Rust streams raw pseudo-terminal bytes straight to `xterm.js` via event emitters, avoiding IPC serialization overhead.
-- **Zero-Binary JavaScript Rule**: SFTP file transfers run directly between SSH socket and local disk in native Rust (128 KB buffered stream). JS runtime never touches file binaries.
-- **Virtualized File Explorer**: Smooth rendering for directories with thousands of files powered by `@tanstack/react-virtual`.
+## Keyboard shortcuts
 
-### 🖥️ Unified Terminal & File Sync
-- **Bidirectional PTY ↔ SFTP Sync**: Terminal working directory and SFTP remote pane stay in sync automatically.
-- **Multi-Session Tabs**: Connect, switch, and monitor multiple SSH hosts simultaneously.
-- **Resilient Auto-Reconnect**: TCP keepalives (15s) and exponential backoff keep connections alive and restore buffers after dropouts.
-- **Flexible Split Layouts**: Switch instantly between full terminal, full SFTP, or resizable dual split.
-
-### 📁 SFTP File Management
-- **Drag-and-Drop**: Transfer files between local/remote panes, target folders, or directly from OS file explorer.
-- **In-App Code Editor**: Built-in editor with syntax highlighting for remote and local configuration files.
-- **Transfer Conflict Resolution**: Side-by-side comparison with Overwrite, Overwrite Newer, Size Differs, Auto-Rename, and Skip actions.
-- **Quick Search & Filter (`Ctrl+F`)**: Real-time multi-token search across current directory contents.
-- **Visual Permissions (chmod)**: Inspect and adjust octal permissions (`0755`, `0644`) and flag bits visually.
-
-### 🔒 Security & Vault
-- **Encrypted Profile Vault**: Host credentials encrypted with PBKDF2-HMAC-SHA256 (100k rounds) + AES-256-GCM (`vault.enc`).
-- **Biometrics & 2FA**: Native OS passkeys (Windows Hello fingerprint/face/PIN) and RFC 6238 TOTP authenticators.
-- **Protection Gate**: Requires biometric or 2FA setup before saving credentials to disk.
-
----
-
-## Keyboard Shortcuts
+### Files, in both apps
 
 | Shortcut | Action | Shortcut | Action |
 | --- | --- | --- | --- |
-| `F5` / `Ctrl+R` | Refresh directory | `Ctrl+F` | Focus search & filter bar |
-| `F2` | Rename item | `Ctrl+L` / `Alt+D` | Focus address bar |
-| `Delete` | Delete item | `Enter` | Open folder / edit file |
-| `Ctrl+N` | Create new file | `Backspace` / `Alt+Up` | Go to parent directory |
-| `Ctrl+Shift+N` | Create new folder | | |
+| `F5` / `Ctrl+R` | Refresh | `Ctrl+F` | Search this folder |
+| `F2` | Rename | `Ctrl+L` / `Alt+D` | Go to the address bar |
+| `Delete` | Delete | `Enter` | Open folder or edit file |
+| `Ctrl+N` | New file | `Backspace` / `Alt+Up` | Parent folder |
+| `Ctrl+Shift+N` | New folder | `Alt+Left` / `Alt+Right` | Back / forward |
 
----
+### Terminal, in ShellFerry Native
 
-## Tech Stack
+They follow your PC's system, not the server's. Change this under **Settings > Keyboard**.
 
-Both apps share one Rust core, `crates/shellferry-core` (SSH, SFTP, vault, storage). The table is for the regular app; ShellFerry Native (`crates/shellferry-native`) uses GPUI and `alacritty_terminal` instead of the WebView layers.
+| Action | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| Copy | `Ctrl+Shift+C`, or `Ctrl+C` with text selected | `Ctrl+Shift+C` | `Cmd+C` |
+| Paste | `Ctrl+V` / `Ctrl+Shift+V` | `Ctrl+Shift+V` | `Cmd+V` |
+| Find | `Ctrl+F` / `Ctrl+Shift+F` | `Ctrl+Shift+F` | `Cmd+F` |
+| Select a letter / a row | `Shift+Arrow` | `Shift+Arrow` | `Shift+Arrow` |
+| Select a word | `Ctrl+Shift+Left/Right` | `Ctrl+Shift+Left/Right` | `Option+Shift+Left/Right` |
+| Move by word | `Ctrl+Left/Right` | `Ctrl+Left/Right` | `Option+Left/Right` |
+| Next session tab | `Ctrl+Tab` | `Ctrl+Tab` | `Ctrl+Tab` |
+| **Show all shortcuts** | `Ctrl+Shift+/` | `Ctrl+Shift+/` | `Cmd+/` |
 
-| Layer | Stack |
-| --- | --- |
-| **Desktop Engine** | [Tauri 2](https://v2.tauri.app/) |
-| **Backend / Systems** | Rust, `ssh2-rs` (`libssh2`), `tokio`, `parking_lot` |
-| **Frontend** | [React 19](https://react.dev/), TypeScript, [Tailwind CSS v4](https://tailwindcss.com/) |
-| **Terminal** | [xterm.js](https://xtermjs.org/) + Fit & Web Links addons |
-| **Virtualization** | [`@tanstack/react-virtual`](https://tanstack.com/virtual/latest) |
-| **State & Icons** | [Zustand](https://github.com/pmndrs/zustand), [Lucide React](https://lucide.dev/) |
+Full-screen programs such as vim and tmux receive the select and word keys themselves.
 
----
+## Security and privacy
 
-## Development & Build
+- **App lock.** Before you save your first connection, you choose Windows Hello, Touch ID or an authenticator app (2FA) to lock the app. You can also connect without saving.
+- **Vault.** Set a master password to encrypt your saved connections with AES-256-GCM and a key from PBKDF2-HMAC-SHA256. **Without one, saved passwords are stored unencrypted on your disk**; the app lock alone does not encrypt them.
+- **Host keys are checked** against `~/.ssh/known_hosts`, the same file OpenSSH uses. A changed key stops the connection.
+- **No account and no cloud sync.** The apps ask GitHub for new versions. ShellFerry sends crash reports only if you agree; Native sends only the reports you write yourself. See [PRIVACY.md](PRIVACY.md).
 
-### Prerequisites
-- [Bun](https://bun.sh/) (or Node 20+)
-- [Rust](https://rustup.rs/) (1.80+)
-- C compiler & `pkg-config` / `libssl-dev` (Linux)
+## Development
 
-### Run Locally
-```bash
-git clone https://github.com/rzkfyn/openterm.git
-cd openterm
-bun install
-bun run tauri dev
+```text
+crates/shellferry-core/     SSH, SFTP, vault and storage, shared by both apps
+crates/shellferry-native/   ShellFerry Native: GPUI, alacritty_terminal
+src-tauri/                  ShellFerry: Tauri commands around the core
+src/                        ShellFerry: React 19, TypeScript, Tailwind CSS 4, xterm.js, Zustand
 ```
 
-### Test & Package
 ```bash
-bun run test                                                 # Frontend unit tests
-cargo test --manifest-path crates/shellferry-core/Cargo.toml # Shared Rust core tests
-cargo test --manifest-path src-tauri/Cargo.toml              # Tauri backend tests
-bun run tauri build                                          # Production executable
+git clone https://github.com/rzkfyn/shellfery.git
+cd shellfery
+```
+
+### ShellFerry
+
+Needs [Bun](https://bun.sh/), stable [Rust](https://rustup.rs/) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```bash
+bun install
+bun run tauri dev      # run
+bun run test           # frontend tests
+bun run tauri build    # installers
 ```
 
 ### ShellFerry Native
-Needs no Bun. `rust-toolchain.toml` picks the Rust version; the Linux packages to install are listed in [`native.yml`](.github/workflows/native.yml).
+
+Needs only Rust and a C compiler; `rust-toolchain.toml` picks the Rust version. The packages to install on Linux are listed in [`native.yml`](.github/workflows/native.yml).
+
 ```bash
 cd crates/shellferry-native
-cargo run              # Development build
-cargo test             # Tests
-cargo build --release  # Production executable
+cargo run              # run
+cargo test             # tests
+cargo build --release
 ```
 
----
+After changing `crates/shellferry-core`, run `cargo test` there and in both apps. [ARCHITECTURE.md](crates/shellferry-native/ARCHITECTURE.md) explains how Native is organised, and [GLOSSARY.md](GLOSSARY.md) the terms used in the code.
 
-## Feedback & Issues
+Releases: a `v*` tag builds ShellFerry, a `gpui-v*` tag builds ShellFerry Native. Both start as drafts.
 
-- **[Report Bug](https://github.com/rzkfyn/openterm/issues/new?template=bug_report.yml)**: Issue tracker for crashes or broken workflows.
-- **[Request Feature](https://github.com/rzkfyn/openterm/issues/new?template=feature_request.yml)**: Suggestions and enhancements.
-- **[Discussions](https://github.com/rzkfyn/openterm/discussions)**: General setup questions and community discussions.
+## Feedback
 
-> **Note**: Never post private keys, passwords, or server addresses in issue reports.
+[Report a bug](https://github.com/rzkfyn/shellfery/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/rzkfyn/shellfery/issues/new?template=feature_request.yml) · [Discussions](https://github.com/rzkfyn/shellfery/discussions)
 
----
+For Native, reports from Linux and macOS are especially welcome. Never post private keys, passwords or server addresses.
 
 ## License
 
-Licensed under [Apache License 2.0](LICENSE). Copyright 2026 ShellFerry contributors.
+[Apache License 2.0](LICENSE). Copyright 2026 ShellFerry contributors. Formerly OpenTerm, renamed in v0.8.0; old data moves over automatically.
