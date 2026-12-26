@@ -31,8 +31,10 @@ impl<'a, T: EventListener> Grid<'a, T> {
         Point::new(Line(line), Column(cell % self.cols))
     }
 
+    /// Clamped: a kept point may be gone after a resize, Clear Buffer or Reset Terminal.
     fn position(&self, point: Point) -> usize {
-        (point.line.0 - self.term.topmost_line().0) as usize * self.cols + point.column.0
+        let line = (point.line.0 - self.term.topmost_line().0).max(0) as usize;
+        (line * self.cols + point.column.0.min(self.cols - 1)).min(self.end)
     }
 
     fn at(&self, cell: usize) -> (char, Flags) {
@@ -208,6 +210,19 @@ mod tests {
         );
         // Nothing but blanks ahead: stay.
         assert_eq!(selected("ab", &[WordRight]), [""]);
+    }
+
+    #[test]
+    fn a_kept_selection_survives_clear_and_resize() {
+        let mut emulator = emulator("a\r\nb\r\nc\r\nd\r\ne\r\nf");
+        let mut kept = None;
+        for _ in 0..5 {
+            kept = Some(extend(&mut emulator.term, kept, Motion::Up));
+        }
+        emulator.clear();
+        kept = Some(extend(&mut emulator.term, kept, Motion::WordLeft));
+        emulator.resize(GridSize { cols: 4, rows: 2 });
+        extend(&mut emulator.term, kept, Motion::WordRight);
     }
 
     #[test]

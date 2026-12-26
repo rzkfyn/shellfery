@@ -158,6 +158,10 @@ describe('word and row selection', () => {
     expect(home('Home')).toBe('ab cd');
   });
 
+  it('selects a full row from a cursor waiting to wrap', () => {
+    expect(fakeTerm([['12345678']], { col: 8, row: 0 })('Home')).toBe('12345678');
+  });
+
   it('maps the shortcuts per platform', () => {
     const event = (key: string, mods: Partial<KeyboardEvent> = {}) => ({
       key,

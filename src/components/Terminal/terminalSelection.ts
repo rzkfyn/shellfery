@@ -146,8 +146,12 @@ function wordLeft(term: Terminal, from: number): number {
 /** Start of the active row, or the position after its last non-blank cell. */
 function rowEdge(term: Terminal, anchor: number, from: number, end: boolean): number {
   const cols = term.cols;
+  const buffer = term.buffer.active;
+  // Waiting to wrap, the cursor is one past the last column of its row.
+  const waiting = buffer.cursorX >= cols && from === (buffer.baseY + buffer.cursorY) * cols + cols;
   // The position after a row's last cell is still that row's when coming from the left.
-  const row = from > anchor && from % cols === 0 ? from / cols - 1 : Math.floor(from / cols);
+  const row =
+    (from > anchor || waiting) && from % cols === 0 ? from / cols - 1 : Math.floor(from / cols);
   const start = row * cols;
   if (!end) return start;
   for (let index = start + cols - 1; index >= start; index--) {
