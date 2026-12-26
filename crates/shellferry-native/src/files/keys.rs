@@ -8,6 +8,51 @@ use shellferry_core::models::FileEntry;
 use super::{select, FilesPane, Side};
 use crate::common::settings::{self, DoubleClickAction};
 
+/// Chords that start with Cmd on macOS and Ctrl elsewhere (`Modifiers::secondary`).
+macro_rules! secondary {
+    ($keys:literal) => {
+        if cfg!(target_os = "macos") {
+            concat!("cmd-", $keys)
+        } else {
+            concat!("ctrl-", $keys)
+        }
+    };
+}
+
+/// What `pane_key`, `grid_key`, the tree, the filter and path fields and the editor handle, for
+/// the Keyboard Shortcuts dialog.
+pub const SHORTCUTS: &[(&str, &str)] = &[
+    ("Move in the list or tree", "up down"),
+    ("Extend the selection", "shift-up shift-down"),
+    ("Select all", secondary!("a")),
+    ("Select or unselect (list), open (tree)", "space"),
+    ("Open folder or file", "enter"),
+    ("Expand or collapse (tree)", "right left"),
+    ("Up one folder", "backspace alt-up"),
+    ("Back and forward", "alt-left alt-right"),
+    ("Edit the folder path", secondary!("l alt-d")),
+    ("Filter by name", secondary!("f")),
+    ("Clear selection, filter or path edit", "escape"),
+    ("Refresh", secondary!("r f5")),
+    ("New file", secondary!("n")),
+    ("New folder", secondary!("shift-n")),
+    ("Rename", "f2"),
+    ("Delete", "delete"),
+    ("Copy files", secondary!("c")),
+    ("Context menu", "f10"),
+    ("Editor: save", secondary!("s")),
+    ("Editor: find", secondary!("f")),
+    ("Editor: undo", secondary!("z")),
+    #[cfg(target_os = "macos")]
+    ("Editor: replace", "cmd-shift-f"),
+    #[cfg(target_os = "macos")]
+    ("Editor: redo", "cmd-shift-z"),
+    #[cfg(not(target_os = "macos"))]
+    ("Editor: replace", "ctrl-h"),
+    #[cfg(not(target_os = "macos"))]
+    ("Editor: redo", "ctrl-y"),
+];
+
 impl FilesPane {
     pub(super) fn click_row(
         &mut self,

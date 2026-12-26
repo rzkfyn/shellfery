@@ -184,3 +184,61 @@ fn chords_read_like_keyboards() {
     assert_eq!(display("ctrl--", Preset::Linux), "Ctrl+-");
     assert!(matches!(SHORTCUTS[0].command, Command::Select(_)));
 }
+
+#[test]
+fn every_keymap_opens_the_shortcuts_dialog() {
+    for (preset, chords) in [
+        (
+            Preset::Windows,
+            &["ctrl-shift-/", "ctrl-?", "ctrl-shift-?"][..],
+        ),
+        (
+            Preset::Linux,
+            &["ctrl-shift-/", "ctrl-?", "ctrl-shift-?"][..],
+        ),
+        (Preset::Mac, &["cmd-/"][..]),
+    ] {
+        for &chord in chords {
+            let pressed = Keystroke::parse(chord).unwrap();
+            assert_eq!(
+                lookup(preset, &pressed),
+                Some(Command::Shortcuts),
+                "{chord}"
+            );
+        }
+        // Programs in the terminal use these.
+        for chord in ["f1", "ctrl-/", "?", "shift-?"] {
+            let pressed = Keystroke::parse(chord).unwrap();
+            assert_eq!(lookup(preset, &pressed), None, "{chord}");
+        }
+    }
+}
+
+#[test]
+fn no_two_actions_of_a_keymap_share_a_key() {
+    for preset in Preset::ALL {
+        let mut taken = Vec::new();
+        for chord in SHORTCUTS.iter().flat_map(|s| s.chords(preset)) {
+            let pressed = Keystroke::parse(chord).unwrap();
+            assert!(!taken.contains(&pressed), "{chord} on {preset:?}");
+            taken.push(pressed);
+        }
+    }
+}
+
+#[test]
+fn files_shortcuts_parse_and_share_no_key() {
+    let mut taken: Vec<(Keystroke, &str)> = Vec::new();
+    for &(label, chords) in crate::files::FILE_SHORTCUTS {
+        for chord in chords.split_whitespace() {
+            let pressed = Keystroke::parse(chord).unwrap();
+            // The editor is a view of its own.
+            let editor = label.starts_with("Editor:");
+            let clash = taken
+                .iter()
+                .any(|(k, other)| *k == pressed && other.starts_with("Editor:") == editor);
+            assert!(!clash, "{chord}: {label}");
+            taken.push((pressed, label));
+        }
+    }
+}

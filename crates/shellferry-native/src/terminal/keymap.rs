@@ -83,6 +83,9 @@ pub enum Command {
     PreviousTab,
     PageUp,
     PageDown,
+    Settings,
+    /// The Keyboard Shortcuts dialog.
+    Shortcuts,
 }
 
 pub struct Shortcut {
@@ -95,6 +98,23 @@ pub struct Shortcut {
 impl Shortcut {
     pub fn chords(&self, preset: Preset) -> impl Iterator<Item = &'static str> {
         self.keys[preset as usize].split_whitespace()
+    }
+
+    /// The keys as a list shows them: without the second spellings of the same key.
+    pub fn shown(&self, preset: Preset) -> String {
+        const SPELLINGS: [&str; 6] = [
+            "ctrl-+",
+            "ctrl-_",
+            "cmd-+",
+            "cmd-_",
+            "ctrl-?",
+            "ctrl-shift-?",
+        ];
+        self.chords(preset)
+            .filter(|chord| !SPELLINGS.contains(chord))
+            .map(|chord| display(chord, preset))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
@@ -153,6 +173,8 @@ pub const SHORTCUTS: &[Shortcut] = &[
     all("Previous session tab", C::PreviousTab, "ctrl-shift-tab"),
     all("Scroll up a page", C::PageUp, "shift-pageup"),
     all("Scroll down a page", C::PageDown, "shift-pagedown"),
+    per("Settings", C::Settings, "ctrl-,", "ctrl-,", "cmd-,"),
+    per("Keyboard shortcuts", C::Shortcuts, "ctrl-shift-/ ctrl-? ctrl-shift-?", "ctrl-shift-/ ctrl-? ctrl-shift-?", "cmd-/"),
 ];
 
 pub fn lookup(preset: Preset, pressed: &Keystroke) -> Option<Command> {
@@ -287,7 +309,7 @@ pub fn resolve(preset: Preset, k: &Keystroke, state: State) -> Action {
             }
         }
         // Bound for the whole window, so they do not get here.
-        Some(C::NextTab | C::PreviousTab) => return Action::Ignore,
+        Some(C::NextTab | C::PreviousTab | C::Settings | C::Shortcuts) => return Action::Ignore,
         Some(C::PageUp) => return Action::PageUp,
         Some(C::PageDown) => return Action::PageDown,
         None => {}
