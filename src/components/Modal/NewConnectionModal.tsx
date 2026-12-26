@@ -98,6 +98,7 @@ export const NewConnectionModal: React.FC<NewConnectionModalProps> = ({
     folder: folder.trim() || undefined,
     bookmarks: bookmarks.length > 0 ? bookmarks : undefined,
     quickCommands: quickCommands.length > 0 ? quickCommands : undefined,
+    originalKeyCodes: editingConnection?.originalKeyCodes,
     createdAt: editingConnection?.createdAt || 0,
     updatedAt: 0,
   });
