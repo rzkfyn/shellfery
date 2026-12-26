@@ -36,6 +36,7 @@ use crate::common::settings;
 use crate::common::state::{self, Status};
 use crate::common::theme;
 use pane::{Load, Pane};
+pub use transfers::active as active_transfers;
 use transfers::Transfers;
 use tree::Tree;
 

@@ -14,6 +14,7 @@ mod import_export;
 mod legacy_import;
 mod osc7;
 mod sanitize;
+mod self_update;
 mod settings_dialog;
 mod status_bar;
 mod theme_picker;
@@ -25,6 +26,7 @@ use gpui_kit::*;
 
 pub use dashboard::Dashboard;
 pub use header::Header;
+pub use self_update::{apply as apply_update, AFTER_UPDATE, APPLY_UPDATE, UPDATE_FAILED};
 pub use status_bar::StatusBar;
 
 use crate::common::state::{AppState, Panel};
@@ -61,6 +63,19 @@ fn close_security(state: &mut AppState) {
     }
 }
 
+/// The Windows setup failed after the app had quit.
+fn update_failed(window: &mut Window, cx: &mut App) {
+    dialogs::confirm(
+        "Update Failed",
+        "The update could not be installed. This version is unchanged.",
+        "Open release page",
+        false,
+        |_, cx| cx.open_url(&format!("{REPO_URL}/releases")),
+        window,
+        cx,
+    );
+}
+
 /// Launch-time work, started by the header because `main.rs` belongs to the skeleton.
 fn start(window: &mut Window, cx: &mut App) {
     // KeyBinding::new panics on GPUI's secondary- prefix.
@@ -82,6 +97,11 @@ fn start(window: &mut Window, cx: &mut App) {
         });
     });
     update::init(cx);
+    #[cfg(feature = "update-test")]
+    self_update::start_by_itself(window, cx);
+    if std::env::args().any(|a| a == UPDATE_FAILED) {
+        window.defer(cx, update_failed);
+    }
     // Not before the window root exists.
     window.defer(cx, first_launch::run);
 }

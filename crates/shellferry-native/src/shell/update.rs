@@ -1,5 +1,5 @@
 //! `updateChecker.ts` and `updateStore.ts` for this app's own releases: GitHub pre-releases
-//! tagged `gpui-v*`. There is no self-updater; an available version links to its release page.
+//! tagged `gpui-v*`. `self_update` installs one where it can.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -7,11 +7,12 @@ use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 use shellferry_core::paths;
 
+use super::self_update::{self, Install, Step};
 use crate::common::jobs;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const RELEASES_URL: &str = "https://api.github.com/repos/rzkfyn/openterm/releases?per_page=100";
+pub const RELEASES_URL: &str = "https://api.github.com/repos/rzkfyn/openterm/releases?per_page=100";
 const CHECK_INTERVAL: Duration = Duration::from_secs(30 * 60);
 const STATUS_SHOWN: Duration = Duration::from_millis(3500);
 
@@ -24,6 +25,16 @@ pub struct Release {
     pub published: String,
     pub notes: String,
     pub url: String,
+    #[serde(default)]
+    pub assets: Vec<Asset>,
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct Asset {
+    pub name: String,
+    #[serde(alias = "browser_download_url")]
+    pub url: String,
+    pub size: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,6 +52,9 @@ pub struct Updates {
     pub dismissed: bool,
     /// Newest first.
     pub releases: Vec<Release>,
+    /// How this install replaces itself, if it can. Found with the first check.
+    pub target: Option<Install>,
+    pub step: Step,
     /// Clears the status after a moment.
     fade: Option<Task<()>>,
 }
@@ -55,6 +69,8 @@ pub fn init(cx: &mut App) {
         available: None,
         dismissed: false,
         releases: Vec::new(),
+        target: None,
+        step: Step::Idle,
         fade: None,
     });
     cx.set_global(GlobalUpdates(updates));
@@ -95,7 +111,7 @@ fn parse_version(text: &str) -> Option<Version> {
 }
 
 /// This app's published releases in GitHub's answer, highest version first.
-fn parse_releases(json: &str) -> Result<Vec<Release>, serde_json::Error> {
+fn parse_releases(json: &str, test: bool) -> Result<Vec<Release>, serde_json::Error> {
     #[derive(Deserialize)]
     struct Item {
         tag_name: String,
@@ -105,6 +121,8 @@ fn parse_releases(json: &str) -> Result<Vec<Release>, serde_json::Error> {
         html_url: String,
         #[serde(default)]
         draft: bool,
+        #[serde(default)]
+        assets: Vec<Asset>,
     }
     let items: Vec<Item> = serde_json::from_str(json)?;
     let mut releases: Vec<(Version, Release)> = items
@@ -122,6 +140,11 @@ fn parse_releases(json: &str) -> Result<Vec<Release>, serde_json::Error> {
                 published: item.published_at.unwrap_or_default(),
                 notes: item.body.unwrap_or_default(),
                 url: item.html_url,
+                assets: item
+                    .assets
+                    .into_iter()
+                    .filter(|a| self_update::allowed_url(&a.url, test))
+                    .collect(),
             };
             Some(((major, minor, patch), release))
         })
@@ -149,13 +172,13 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-fn download() -> Result<String, ureq::Error> {
+fn download(url: &str) -> Result<String, ureq::Error> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(5)))
         .build()
         .into();
     agent
-        .get(RELEASES_URL)
+        .get(url)
         .header("Accept", "application/vnd.github.v3+json")
         .header("User-Agent", "shellferry-native")
         .call()?
@@ -166,8 +189,11 @@ fn download() -> Result<String, ureq::Error> {
 /// The releases and whether they are current: fresh from GitHub, or cached for half an hour, or
 /// stale after a failure. Blocking.
 fn fetch(force: bool) -> (Vec<Release>, bool) {
+    let source = self_update::source();
+    // The update test must neither read nor leave a cache.
     let file = paths::config_dir()
         .ok()
+        .filter(|_| !source.test)
         .map(|dir| dir.join("releases.json"));
     let cache: Option<Cache> = file
         .as_ref()
@@ -179,9 +205,9 @@ fn fetch(force: bool) -> (Vec<Release>, bool) {
             return (cache.releases.clone(), true);
         }
     }
-    let downloaded = download()
+    let downloaded = download(&source.releases)
         .map_err(|e| e.to_string())
-        .and_then(|json| parse_releases(&json).map_err(|e| e.to_string()));
+        .and_then(|json| parse_releases(&json, source.test).map_err(|e| e.to_string()));
     match downloaded {
         Ok(releases) => {
             let cache = Cache {
@@ -208,13 +234,15 @@ pub fn check(force: bool, cx: &mut App) {
         updates.fade = None;
         cx.notify();
     });
-    let result = jobs::blocking(move || fetch(force));
+    let result = jobs::blocking(move || (fetch(force), self_update::this_install()));
     cx.spawn(async move |cx| {
-        let Some((releases, ok)) = result.await else {
+        let Some(((releases, ok), target)) = result.await else {
             return;
         };
         updates.update(cx, |updates, cx| {
-            let newest = releases.first().filter(|r| is_newer(r, VERSION)).cloned();
+            let current = self_update::source().version;
+            let newest = releases.first().filter(|r| is_newer(r, &current)).cloned();
+            updates.target = target;
             updates.status = match (ok, &newest) {
                 (true, None) => Status::UpToDate,
                 (false, _) if force => Status::Failed,
@@ -237,7 +265,7 @@ pub fn check(force: bool, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_newer, parse_releases, tag_version};
+    use super::{is_newer, parse_releases, tag_version, Release};
 
     #[test]
     fn only_gpui_tags_are_offered() {
@@ -257,10 +285,27 @@ mod tests {
             item("gpui-v0.10.0", false),
             item("gpui-v3.0.0", true),
         );
-        let releases = parse_releases(&json).unwrap();
+        let releases = parse_releases(&json, false).unwrap();
         let tags: Vec<&str> = releases.iter().map(|r| r.tag.as_str()).collect();
         assert_eq!(tags, ["gpui-v0.10.0", "gpui-v0.2.0"]);
         assert!(is_newer(&releases[0], "0.9.9"));
         assert!(!is_newer(&releases[1], "0.2.0"));
+    }
+
+    #[test]
+    fn assets_are_read_from_github_and_from_the_cache() {
+        let asset =
+            |url: &str| format!(r#"{{"name":"a.dmg","browser_download_url":"{url}","size":7}}"#);
+        let json = format!(
+            r#"[{{"tag_name":"gpui-v1.0.0","html_url":"https://example.invalid/r","assets":[{},{}]}}]"#,
+            asset("https://example.invalid/a.dmg"),
+            asset("http://example.invalid/a.dmg"),
+        );
+        let releases = parse_releases(&json, false).unwrap();
+        assert_eq!(releases[0].assets.len(), 1);
+        let cached: Vec<Release> =
+            serde_json::from_str(&serde_json::to_string(&releases).unwrap()).unwrap();
+        assert_eq!(cached[0].assets[0].url, "https://example.invalid/a.dmg");
+        assert_eq!(cached[0].assets[0].size, 7);
     }
 }

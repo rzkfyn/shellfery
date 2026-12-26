@@ -8,7 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::widgets::{self, icon};
-use super::{changelog, close_security, update, REPO_URL};
+use super::{changelog, close_security, self_update, update, REPO_URL};
 use crate::common::settings::ViewMode;
 use crate::common::state::{self, Panel, Session, Status};
 use crate::common::theme;
@@ -82,15 +82,28 @@ impl StatusBar {
                         .ghost()
                         .xsmall()
                         .icon(icon(IconName::CircleArrowUp).text_color(rgb(ui.accent)))
-                        .child(small(format!("Update v{}", latest.version)))
-                        .tooltip(format!(
-                            "New version v{} available! Click to view release notes.",
-                            latest.version
-                        ))
+                        .child(small(match self_update::failure(cx) {
+                            Some(_) => "Update failed".to_string(),
+                            None => format!("Update v{}", latest.version),
+                        }))
+                        .tooltip(self_update::failure(cx).unwrap_or_else(|| {
+                            format!(
+                                "New version v{} available! Click to view release notes.",
+                                latest.version
+                            )
+                            .into()
+                        }))
                         .on_click(move |_, window, cx| {
                             changelog::open(Some(tag.clone()), window, cx)
                         }),
                 )
+                .children(self_update::label(cx).map(|label| {
+                    Button::new("update-install")
+                        .ghost()
+                        .xsmall()
+                        .child(small(label))
+                        .on_click(|_, window, cx| self_update::click(window, cx))
+                }))
                 .child(
                     Button::new("update-open")
                         .ghost()

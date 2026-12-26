@@ -7,13 +7,14 @@ use gpui_kit::*;
 
 use super::rerun_import;
 use crate::shell::widgets::{self, icon};
-use crate::shell::{bug_report, changelog, update, REPO_URL};
+use crate::shell::{bug_report, changelog, self_update, update, REPO_URL};
 
 pub(super) fn tab(cx: &App) -> Div {
     let ui = widgets::ui(cx);
     let state = update::read(cx);
     let checking = state.status == update::Status::Checking;
     let result = match (&state.available, state.status) {
+        _ if self_update::failure(cx).is_some() => self_update::failure(cx).map(|m| m.to_string()),
         (_, update::Status::Failed) => Some("Failed to check updates".to_string()),
         (Some(found), _) => Some(format!("Version v{} is available", found.version)),
         (None, update::Status::UpToDate) => Some("ShellFerry is up to date!".to_string()),
@@ -26,6 +27,12 @@ pub(super) fn tab(cx: &App) -> Div {
         .flex()
         .items_center()
         .gap_2()
+        .children(self_update::label(cx).map(|label| {
+            widgets::button("self-update")
+                .primary()
+                .label(label)
+                .on_click(|_, window, cx| self_update::click(window, cx))
+        }))
         .children(release.map(|url| {
             button("open-release", "Open release page").on_click(move |_, _, cx| cx.open_url(&url))
         }))

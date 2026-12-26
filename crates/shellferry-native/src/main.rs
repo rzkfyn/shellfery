@@ -6,6 +6,8 @@ mod security;
 mod shell;
 mod terminal;
 
+use std::time::{Duration, Instant};
+
 use gpui_kit::*;
 use shellferry_core::paths;
 
@@ -19,9 +21,27 @@ fn main() {
     // First: everything below reads or writes under it.
     paths::set_identifier(IDENTIFIER);
 
-    let instance = match paths::config_dir()
-        .and_then(|dir| single_instance::acquire(&dir).map_err(|e| e.to_string()))
-    {
+    let args: Vec<_> = std::env::args_os().collect();
+    if let [_, flag, setup, exe] = args.as_slice() {
+        if flag == shell::APPLY_UPDATE {
+            return shell::apply_update(setup, exe);
+        }
+    }
+    // The version that started this one may still be on its way out.
+    let patience = Instant::now() + Duration::from_secs(30);
+    let restarted = args
+        .iter()
+        .any(|a| a == shell::AFTER_UPDATE || a == shell::UPDATE_FAILED);
+    let acquired = loop {
+        let acquired = paths::config_dir()
+            .and_then(|dir| single_instance::acquire(&dir).map_err(|e| e.to_string()));
+        if !(restarted && matches!(acquired, Ok(None)) && Instant::now() < patience) {
+            break acquired;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+
+    let instance = match acquired {
         Ok(Some(instance)) => Some(instance),
         Ok(None) => return,
         // Better two windows than none.

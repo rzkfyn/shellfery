@@ -126,3 +126,16 @@ cargo check --all-targets
   to copy the Tauri app's connections. The React sizes live in `shell/widgets.rs`: `button`,
   `icon_button`, `input`, `on_off`.
 - Packaging files are in `packaging/`; the version shown and packaged is `Cargo.toml`'s.
+
+## Updates and releases
+
+`shell/update.rs` lists the `gpui-v*` releases; `shell/self_update/` installs one (Windows setup
+install, macOS `.app`, Linux `.tar.gz`; other installs get the release page). A package is taken
+only with a `.sig` from `tauri signer` that matches `packaging/updater.pub` and names that file, so
+package names in `native.yml` and `self_update/package.rs` must stay the same.
+
+To release, set the version in `Cargo.toml` and push the tag `gpui-v<version>`: CI drafts a
+pre-release with signed packages. Publish it by hand, never as "Latest" (that is the Tauri app's).
+
+The `update-test` feature lets environment variables point the updater at a server on 127.0.0.1,
+for `packaging/update-e2e.ts` in CI. Never package a build that has it.

@@ -30,6 +30,17 @@ pub struct BatchDone {
     pub attempted: bool,
 }
 
+struct Current(WeakEntity<Transfers>);
+
+impl Global for Current {}
+
+/// Transfers running or waiting, for the question before an update restarts the app.
+pub fn active(cx: &App) -> usize {
+    cx.try_global::<Current>()
+        .and_then(|current| current.0.upgrade())
+        .map_or(0, |transfers| transfers.read(cx).queue.active())
+}
+
 pub struct Transfers {
     queue: Queue,
     next_batch: u64,
@@ -58,6 +69,7 @@ fn alive(session: &str, cx: &App) -> bool {
 
 impl Transfers {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        cx.set_global(Current(cx.weak_entity()));
         cx.subscribe(&events::hub(cx), |this, _, event: &AppEvent, cx| {
             let AppEvent::Transfer(update) = event else {
                 return;
