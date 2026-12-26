@@ -268,9 +268,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          title="ShellFerry Native v${GITHUB_REF_NAME#gpui-v}"
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --draft --prerelease --latest=false --title "ShellFerry Native $GITHUB_REF_NAME" \
-            --notes "ShellFerry Native $GITHUB_REF_NAME"
+            --draft --prerelease --latest=false --title "$title" --notes "$title"
 
   tauri:
     needs: changes

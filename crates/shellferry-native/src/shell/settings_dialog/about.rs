@@ -16,7 +16,7 @@ pub(super) fn tab(cx: &App) -> Div {
     let result = match (&state.available, state.status) {
         _ if self_update::failure(cx).is_some() => self_update::failure(cx).map(|m| m.to_string()),
         (_, update::Status::Failed) => Some("Failed to check updates".to_string()),
-        (Some(found), _) => Some(format!("Version v{} is available", found.version)),
+        (Some(found), _) => Some(format!("{} is available", found.label())),
         (None, update::Status::UpToDate) => Some("ShellFerry is up to date!".to_string()),
         _ => None,
     };
@@ -117,7 +117,7 @@ pub(super) fn tab(cx: &App) -> Div {
                                 .child(
                                     widgets::muted(cx)
                                         .font_family(widgets::MONO)
-                                        .child(format!("v{}", update::VERSION)),
+                                        .child(update::shown(update::VERSION)),
                                 ),
                         )
                         .child(widgets::muted(cx).child(

@@ -13,7 +13,7 @@ use gpui_kit::*;
 use serde_json::{json, Value};
 
 use super::sanitize::sanitize;
-use super::update::VERSION;
+use super::update::{shown, VERSION};
 use super::widgets::{self, icon};
 use crate::common::{jobs, theme};
 
@@ -92,7 +92,7 @@ impl Report {
         });
         if self.diagnostics {
             context["os"] = json!(format!("{os} {}", std::env::consts::ARCH));
-            context["version"] = json!(VERSION);
+            context["version"] = json!(shown(VERSION));
             context["theme"] = json!(theme::current(cx).id);
         }
         let mut stack = description;
@@ -106,7 +106,7 @@ impl Report {
         };
         json!({
             "app": "shellferry",
-            "version": VERSION,
+            "version": shown(VERSION),
             "os": os,
             "level": if self.category == 0 { "warning" } else { "info" },
             "message": format!("[Feedback: {category}] {subject}"),

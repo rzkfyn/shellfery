@@ -29,10 +29,21 @@ pub struct Release {
     pub assets: Vec<Asset>,
 }
 
+/// How a version is written for the user: the Tauri app has `v0.8.x` numbers of its own.
+pub fn shown(version: &str) -> String {
+    format!("Native v{version}")
+}
+
+impl Release {
+    /// `shown` of the whole version in the tag, pre-release suffix included.
+    pub fn label(&self) -> String {
+        shown(self.tag.strip_prefix("gpui-v").unwrap_or(&self.version))
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Asset {
     pub name: String,
-    #[serde(alias = "browser_download_url")]
     pub url: String,
     pub size: u64,
 }
@@ -112,6 +123,13 @@ fn parse_version(text: &str) -> Option<Version> {
 
 /// This app's published releases in GitHub's answer, highest version first.
 fn parse_releases(json: &str, test: bool) -> Result<Vec<Release>, serde_json::Error> {
+    // GitHub's `url` of an asset is its API address, so this is not `Asset`.
+    #[derive(Deserialize)]
+    struct File {
+        name: String,
+        browser_download_url: String,
+        size: u64,
+    }
     #[derive(Deserialize)]
     struct Item {
         tag_name: String,
@@ -122,7 +140,7 @@ fn parse_releases(json: &str, test: bool) -> Result<Vec<Release>, serde_json::Er
         #[serde(default)]
         draft: bool,
         #[serde(default)]
-        assets: Vec<Asset>,
+        assets: Vec<File>,
     }
     let items: Vec<Item> = serde_json::from_str(json)?;
     let mut releases: Vec<(Version, Release)> = items
@@ -135,7 +153,7 @@ fn parse_releases(json: &str, test: bool) -> Result<Vec<Release>, serde_json::Er
                 name: item
                     .name
                     .filter(|n| !n.is_empty())
-                    .unwrap_or_else(|| item.tag_name.clone()),
+                    .unwrap_or_else(|| shown(&item.tag_name["gpui-v".len()..])),
                 tag: item.tag_name,
                 published: item.published_at.unwrap_or_default(),
                 notes: item.body.unwrap_or_default(),
@@ -143,7 +161,12 @@ fn parse_releases(json: &str, test: bool) -> Result<Vec<Release>, serde_json::Er
                 assets: item
                     .assets
                     .into_iter()
-                    .filter(|a| self_update::allowed_url(&a.url, test))
+                    .filter(|a| self_update::allowed_url(&a.browser_download_url, test))
+                    .map(|a| Asset {
+                        name: a.name,
+                        url: a.browser_download_url,
+                        size: a.size,
+                    })
                     .collect(),
             };
             Some(((major, minor, patch), release))
@@ -288,14 +311,19 @@ mod tests {
         let releases = parse_releases(&json, false).unwrap();
         let tags: Vec<&str> = releases.iter().map(|r| r.tag.as_str()).collect();
         assert_eq!(tags, ["gpui-v0.10.0", "gpui-v0.2.0"]);
+        assert_eq!(releases[0].label(), "Native v0.10.0");
+        assert_eq!(releases[0].name, "Native v0.10.0");
         assert!(is_newer(&releases[0], "0.9.9"));
         assert!(!is_newer(&releases[1], "0.2.0"));
     }
 
     #[test]
     fn assets_are_read_from_github_and_from_the_cache() {
-        let asset =
-            |url: &str| format!(r#"{{"name":"a.dmg","browser_download_url":"{url}","size":7}}"#);
+        let asset = |url: &str| {
+            // As GitHub sends it, with the API address too.
+            let api = "https://example.invalid/api/1";
+            format!(r#"{{"url":"{api}","name":"a.dmg","browser_download_url":"{url}","size":7}}"#)
+        };
         let json = format!(
             r#"[{{"tag_name":"gpui-v1.0.0","html_url":"https://example.invalid/r","assets":[{},{}]}}]"#,
             asset("https://example.invalid/a.dmg"),

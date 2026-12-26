@@ -74,7 +74,7 @@ impl Changelog {
                 .py_1p5()
                 .justify_start()
                 .selected(release.tag == chosen)
-                .accessibility_label(release.tag.clone())
+                .accessibility_label(release.label())
                 .child(
                     div()
                         .flex()
@@ -85,7 +85,7 @@ impl Changelog {
                             div()
                                 .flex()
                                 .gap_2()
-                                .child(div().text_size(px(14.)).child(release.tag.clone()))
+                                .child(div().text_size(px(14.)).child(release.label()))
                                 .child(widgets::muted(cx).text_size(px(11.)).child(marks)),
                         )
                         .child(widgets::muted(cx).child(date(&release.published))),
@@ -191,14 +191,14 @@ impl Render for Changelog {
             .iter()
             .filter(|r| update::is_newer(r, update::VERSION))
             .count();
-        let version = update::VERSION;
+        let version = update::shown(update::VERSION);
         let (badge, colour) = match (releases.first(), behind) {
-            (None, _) => (format!("v{version} · Current"), ui.text_dim),
-            (Some(_), 0) => (format!("v{version} · Up to date ✓"), ui.success),
+            (None, _) => (format!("{version} · Current"), ui.text_dim),
+            (Some(_), 0) => (format!("{version} · Up to date ✓"), ui.success),
             (Some(latest), n) => {
                 let unit = if n == 1 { "version" } else { "versions" };
                 (
-                    format!("v{version} · {n} {unit} behind latest v{}", latest.version),
+                    format!("{version} · {n} {unit} behind latest {}", latest.label()),
                     ui.warning,
                 )
             }

@@ -63,19 +63,6 @@ fn close_security(state: &mut AppState) {
     }
 }
 
-/// The Windows setup failed after the app had quit.
-fn update_failed(window: &mut Window, cx: &mut App) {
-    dialogs::confirm(
-        "Update Failed",
-        "The update could not be installed. This version is unchanged.",
-        "Open release page",
-        false,
-        |_, cx| cx.open_url(&format!("{REPO_URL}/releases")),
-        window,
-        cx,
-    );
-}
-
 /// Launch-time work, started by the header because `main.rs` belongs to the skeleton.
 fn start(window: &mut Window, cx: &mut App) {
     // KeyBinding::new panics on GPUI's secondary- prefix.
@@ -99,8 +86,8 @@ fn start(window: &mut Window, cx: &mut App) {
     update::init(cx);
     #[cfg(feature = "update-test")]
     self_update::start_by_itself(window, cx);
-    if std::env::args().any(|a| a == UPDATE_FAILED) {
-        window.defer(cx, update_failed);
+    if std::env::args_os().any(|a| a == UPDATE_FAILED) {
+        self_update::setup_failed(cx);
     }
     // Not before the window root exists.
     window.defer(cx, first_launch::run);

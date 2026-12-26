@@ -150,6 +150,12 @@ fn log(message: &str) {
     }
 }
 
+/// The Windows setup failed after the app had quit, and started it again.
+pub fn setup_failed(cx: &mut App) {
+    let message = "The update could not be installed. This version is unchanged.";
+    fail(message.into(), cx);
+}
+
 fn fail(message: String, cx: &mut App) {
     log(&format!("failed: {message}"));
     update::entity(cx).update(cx, |updates, _| updates.dismissed = false);
@@ -209,7 +215,7 @@ fn start(window: &mut Window, cx: &mut App) {
     window
         .spawn(cx, async move |cx| {
             let Some(result) = result.await else { return };
-            let _ = cx.update(|window, cx| {
+            let _ = cx.update(|_, cx| {
                 // Cancelled, or replaced by a later attempt.
                 if !downloading(&cancel, cx) {
                     return;
@@ -217,7 +223,11 @@ fn start(window: &mut Window, cx: &mut App) {
                 match result {
                     Ok(package) => {
                         set(Step::Ready(package), cx);
-                        ask_and_install(window, cx);
+                        // A question nobody asked for could be answered by an Enter meant
+                        // for a terminal, so with work open it waits for the next click.
+                        if open_work(cx).is_none() {
+                            install(cx);
+                        }
                     }
                     Err(error) => fail(error, cx),
                 }
@@ -240,15 +250,16 @@ fn ending(sessions: usize, transfers: usize) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" and "))
 }
 
-fn ask_and_install(window: &mut Window, cx: &mut App) {
+/// What a restart would end now.
+fn open_work(cx: &App) -> Option<String> {
     let sessions = state::read(cx).sessions.len();
-    let Some(what) = ending(sessions, crate::files::active_transfers(cx)) else {
+    ending(sessions, crate::files::active_transfers(cx))
+}
+
+fn ask_and_install(window: &mut Window, cx: &mut App) {
+    let Some(what) = open_work(cx) else {
         return install(cx);
     };
-    // No dialog over the lock screen: the button stays for later.
-    if super::locked(cx) {
-        return;
-    }
     dialogs::confirm(
         "Restart to Update",
         format!("Updating restarts ShellFerry and ends {what}. Unsaved editor changes are lost."),

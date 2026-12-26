@@ -27,7 +27,7 @@ impl StatusBar {
 
     fn version(&self, cx: &App) -> impl IntoElement {
         let ui = widgets::ui(cx);
-        let version = update::VERSION;
+        let version = update::shown(update::VERSION);
         let (colour, note, tip): (u32, &str, SharedString) = match update::read(cx).status {
             update::Status::Checking => (ui.accent, "", "Checking for updates...".into()),
             update::Status::UpToDate => (
@@ -43,7 +43,7 @@ impl StatusBar {
             update::Status::Idle => (
                 ui.text_dim,
                 "",
-                format!("v{version} (Click to view changelog)").into(),
+                format!("{version} (Click to view changelog)").into(),
             ),
         };
         Button::new("version")
@@ -57,7 +57,7 @@ impl StatusBar {
                     .font_family(widgets::MONO)
                     .text_size(px(11.))
                     .text_color(rgb(colour))
-                    .child(format!("v{version}"))
+                    .child(version.clone())
                     .child(note),
             )
             .on_click(|_, window, cx| changelog::open(None, window, cx))
@@ -84,12 +84,12 @@ impl StatusBar {
                         .icon(icon(IconName::CircleArrowUp).text_color(rgb(ui.accent)))
                         .child(small(match self_update::failure(cx) {
                             Some(_) => "Update failed".to_string(),
-                            None => format!("Update v{}", latest.version),
+                            None => format!("Update {}", latest.label()),
                         }))
                         .tooltip(self_update::failure(cx).unwrap_or_else(|| {
                             format!(
-                                "New version v{} available! Click to view release notes.",
-                                latest.version
+                                "New version {} available! Click to view release notes.",
+                                latest.label()
                             )
                             .into()
                         }))

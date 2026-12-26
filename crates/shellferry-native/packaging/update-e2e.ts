@@ -50,6 +50,8 @@ const server = Bun.serve({
     requests++;
     const path = new URL(request.url).pathname;
     const asset = (file: string, size: number) => ({
+      // GitHub sends both addresses.
+      url: 'https://example.invalid/api/asset',
       name: file,
       size,
       browser_download_url: `http://127.0.0.1:${server.port}/${encodeURIComponent(file)}`,
@@ -96,7 +98,7 @@ async function running(): Promise<number[]> {
     const out = await $`powershell -NoProfile -Command ${`(Get-Process shellferry-native -ErrorAction SilentlyContinue | Where-Object Path -eq '${exe}').Id`}`.nothrow().text();
     return out.split(/\s+/).filter(Boolean).map(Number);
   }
-  const out = await $`ps -axo pid=,command=`.text();
+  const out = await $`ps -axww -o pid=,command=`.text();
   return out
     .split('\n')
     .map((line) => line.trim().match(/^(\d+)\s+(.*)$/))
