@@ -117,12 +117,16 @@ async function until(what: string, seconds: number, done: () => boolean | Promis
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await Bun.sleep(1000)) {
     if (await done()) return;
   }
-  throw new Error(`timed out waiting for ${what}\nupdate log:\n${logged()}`);
+  const state = `exit code ${app?.exitCode}, running ${await running()}, server requests ${requests}`;
+  throw new Error(`timed out waiting for ${what}: ${state}\nupdate log:\n${logged()}`);
 }
+
+let app: Bun.Subprocess | undefined;
 
 function start() {
   rmSync(log, { force: true });
-  return Bun.spawn([exe], {
+  requests = 0;
+  return (app = Bun.spawn([exe], {
     env: {
       ...process.env,
       SHELLFERRY_UPDATE_URL: `http://127.0.0.1:${server.port}/releases`,
@@ -132,7 +136,7 @@ function start() {
     },
     stdout: 'inherit',
     stderr: 'inherit',
-  });
+  }));
 }
 
 function check(ok: boolean, what: string) {

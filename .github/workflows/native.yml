@@ -230,7 +230,8 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             # Not xvfb-run: the display must outlive the first process of the app.
             # :99 may still be held by the xvfb-run of the launch check.
-            Xvfb :98 >/dev/null 2>&1 &
+            # -noreset: it otherwise restarts when the app, its only client, quits.
+            Xvfb :98 -noreset >/dev/null 2>&1 &
             export DISPLAY=:98
             sleep 2
           fi
