@@ -109,6 +109,9 @@ async function running(): Promise<number[]> {
 async function killAll() {
   for (const pid of await running()) process.kill(pid);
   for (let i = 0; i < 100 && (await running()).length; i++) await Bun.sleep(200);
+  // A dying process leaves the list before it frees the single-instance lock. Until then the next
+  // start takes it for a running app and quits.
+  await app?.exited;
 }
 
 const logged = () => (existsSync(log) ? readFileSync(log, 'utf8') : '');
