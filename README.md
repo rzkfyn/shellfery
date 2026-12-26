@@ -30,9 +30,23 @@ Download installers from [Latest Release](https://github.com/rzkfyn/openterm/rel
 
 | Platform | Format |
 | --- | --- |
-| **Windows** | `.msi` / `.exe` (x64, arm64) |
+| **Windows** | `.exe` / `.msi` (x64) |
+| **macOS** | `.dmg` (Apple Silicon) |
+| **Linux** | `.deb` / `.rpm` / `.AppImage` (x64) |
+
+### ShellFerry Native (Preview)
+
+The same workspace drawn with [GPUI](https://www.gpui.rs/) instead of a WebView. It adds a server **Monitor**, searchable shell **History**, a read-only **Security check**, more themes, and terminal shortcuts that follow your PC's system.
+
+Download it from the [`gpui-v*` releases](https://github.com/rzkfyn/shellfery/releases?q=gpui-v&expanded=true):
+
+| Platform | Format |
+| --- | --- |
+| **Windows** | `setup.exe` / portable `.zip` (x64) |
 | **macOS** | `.dmg` (Apple Silicon, Intel) |
-| **Linux** | `.deb` / `.AppImage` (x64) |
+| **Linux** | `.deb` / `.tar.gz` (x64) |
+
+It installs next to the regular app, keeps its own settings, connections and updates, and can copy your connections on first launch. The packages are not code-signed, so Windows and macOS show a warning. See the release notes for what has been tested.
 
 ---
 
@@ -90,6 +104,8 @@ Download installers from [Latest Release](https://github.com/rzkfyn/openterm/rel
 
 ## Tech Stack
 
+Both apps share one Rust core, `crates/shellferry-core` (SSH, SFTP, vault, storage). The table is for the regular app; ShellFerry Native (`crates/shellferry-native`) uses GPUI and `alacritty_terminal` instead of the WebView layers.
+
 | Layer | Stack |
 | --- | --- |
 | **Desktop Engine** | [Tauri 2](https://v2.tauri.app/) |
@@ -118,9 +134,19 @@ bun run tauri dev
 
 ### Test & Package
 ```bash
-bun test                    # Frontend unit tests
-cd src-tauri && cargo test  # Rust backend tests
-bun run tauri build         # Production executable
+bun run test                                                 # Frontend unit tests
+cargo test --manifest-path crates/shellferry-core/Cargo.toml # Shared Rust core tests
+cargo test --manifest-path src-tauri/Cargo.toml              # Tauri backend tests
+bun run tauri build                                          # Production executable
+```
+
+### ShellFerry Native
+Needs no Bun. `rust-toolchain.toml` picks the Rust version; the Linux packages to install are listed in [`native.yml`](.github/workflows/native.yml).
+```bash
+cd crates/shellferry-native
+cargo run              # Development build
+cargo test             # Tests
+cargo build --release  # Production executable
 ```
 
 ---
