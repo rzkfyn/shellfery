@@ -159,6 +159,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
           privateKeyPath: item.privateKeyPath,
           folder: item.folder,
           bookmarks: item.bookmarks || [],
+          originalKeyCodes: item.originalKeyCodes,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         });

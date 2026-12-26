@@ -35,6 +35,7 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 node_modules/
 dist/
 src-tauri/target/
+crates/*/target/
 src-tauri/gen/schemas/
 
 # foreign package manager lockfiles (use bun only)

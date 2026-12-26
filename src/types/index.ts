@@ -85,6 +85,8 @@ export interface SavedConnection {
   folder?: string;
   bookmarks?: ConnectionBookmark[];
   quickCommands?: QuickCommand[];
+  /** Set by the native app; kept through edit, duplicate and import. */
+  originalKeyCodes?: boolean;
   createdAt: number;
   updatedAt: number;
 }

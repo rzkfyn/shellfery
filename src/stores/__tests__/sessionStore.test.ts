@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { useSessionStore } from '../sessionStore';
+import { sessionOutputHistory, useSessionStore } from '../sessionStore';
 
 vi.mock('../../services/tauri', () => ({
   tauriApi: {
@@ -289,5 +289,56 @@ describe('Session Reconnect & Listener Lifecycle Fixes', () => {
 
     expect(loadRemoteDirSpy).toHaveBeenCalledWith('s-own-path', '/var/www/own');
     loadRemoteDirSpy.mockRestore();
+  });
+
+  it('(f) gives up when every reconnect drops at once, and counts afresh after a lasting one', async () => {
+    const { tauriApi } = await import('../../services/tauri');
+    let drop!: () => void;
+    vi.mocked(tauriApi.onSshClosed).mockImplementation(async (_id, callback) => {
+      drop = callback as () => void;
+      return () => {};
+    });
+    vi.mocked(tauriApi.sshConnect).mockResolvedValue('s-loop');
+    useSessionStore.setState({
+      activeSessions: [
+        { id: 's-loop', name: 'Loop Host', host: '10.0.0.7', port: 22, username: 'root', authType: 'password', status: 'disconnected' },
+      ],
+      currentSessionId: 's-loop',
+    });
+    sessionOutputHistory.set('s-loop', []);
+    const status = () => useSessionStore.getState().activeSessions[0].status;
+    const attempts = () =>
+      sessionOutputHistory.get('s-loop')!.flatMap((line) => line.match(/attempt \d/)?.[0].slice(-1) ?? []).join('');
+
+    vi.useFakeTimers();
+    try {
+      await useSessionStore.getState().reconnectSession('s-loop');
+      for (const seconds of [1, 2, 4, 8, 16]) {
+        drop();
+        await vi.advanceTimersByTimeAsync(seconds * 1000);
+        expect(status()).toBe('connected');
+      }
+      drop();
+      expect(attempts()).toBe('12345');
+      expect(status()).toBe('disconnected');
+
+      await useSessionStore.getState().reconnectSession('s-loop');
+      drop();
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(30_000);
+      drop();
+      expect(attempts()).toBe('1234511');
+
+      // Retry Now while waiting, server still down: automatic attempts go on.
+      vi.mocked(tauriApi.sshConnect).mockRejectedValueOnce(new Error('Connection refused'));
+      await useSessionStore.getState().reconnectSession('s-loop');
+      expect(attempts()).toBe('12345111');
+      expect(status()).toBe('reconnecting');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(status()).toBe('connected');
+    } finally {
+      await useSessionStore.getState().disconnectSession('s-loop');
+      vi.useRealTimers();
+    }
   });
 });

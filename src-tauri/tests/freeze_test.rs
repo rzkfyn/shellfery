@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use shellferry_lib::event_sink;
 use shellferry_lib::models::{AuthType, SessionConfig};
 use shellferry_lib::session::SessionManager;
 use shellferry_lib::ssh::{self, ConnectOptions};
@@ -128,8 +129,9 @@ impl Fixture {
         let options = ConnectOptions {
             known_hosts: Some(self.known_hosts.clone()),
             timeout_ms: TIMEOUT_MS,
+            ..Default::default()
         };
-        connect_ssh_with(self.app.handle().clone(), &self.manager, config, &options)?;
+        connect_ssh_with(event_sink(self.app.handle().clone()), &self.manager, config, &options)?;
         let session = self.manager.get_session(id).unwrap();
         assert!(session.sftp.is_some(), "{:?}", session.sftp_error);
         Ok(())
@@ -155,7 +157,7 @@ impl Fixture {
     fn upload(&self, name: &str, remote_name: &str, transfer_id: &str) -> Events {
         let events = self.listen(format!("transfer:progress:{transfer_id}"));
         sftp::upload_sftp_file(
-            self.app.handle().clone(),
+            event_sink(self.app.handle().clone()),
             &self.manager,
             "s",
             &self.local.join(name).to_string_lossy(),
@@ -215,9 +217,10 @@ fn silent_peer_times_out() {
     let options = ConnectOptions {
         known_hosts: None,
         timeout_ms: 1_000,
+        ..Default::default()
     };
     let start = Instant::now();
-    let result = ssh::connect_ssh_with(app.handle().clone(), &SessionManager::new(), config, &options);
+    let result = ssh::connect_ssh_with(event_sink(app.handle().clone()), &SessionManager::new(), config, &options);
     assert!(result.unwrap_err().contains("handshake"));
     assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
     drop(holder);
@@ -303,8 +306,9 @@ fn replacing_a_dead_session_does_not_close_the_new_one() {
     let options = ConnectOptions {
         known_hosts: Some(fx2.local.join("known_hosts")),
         timeout_ms: TIMEOUT_MS,
+        ..Default::default()
     };
-    connect_ssh_with(fx.app.handle().clone(), &fx.manager, config, &options).unwrap();
+    connect_ssh_with(event_sink(fx.app.handle().clone()), &fx.manager, config, &options).unwrap();
 
     let start = Instant::now();
     assert!(stuck.join().unwrap());

@@ -1,0 +1,313 @@
+name: Native
+
+# Releases of the native app are `gpui-v*` tags, and never GitHub's "Latest": the Tauri app's
+# updater follows that one.
+on:
+  push:
+    branches:
+      - main
+      - 'DarkTama/gpui-*'
+    tags:
+      - 'gpui-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # A `paths` filter would narrow the branch builds too, so only pushes to main are filtered here.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.diff.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          build=true
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_EVENT_NAME" = push ] &&
+             git diff --quiet "$BEFORE" "$GITHUB_SHA" -- crates .github/workflows/native.yml; then
+            build=false
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  native:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            test: true
+          - name: linux-x64
+            platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            test: true
+          - name: macos-arm64
+            platform: macos-latest
+            target: aarch64-apple-darwin
+            test: true
+          # Cross-compiled on Apple silicon; the tests already ran on the arm64 job.
+          - name: macos-x64
+            platform: macos-latest
+            target: x86_64-apple-darwin
+            test: false
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config clang cmake libssl-dev libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libasound2-dev libzstd-dev
+
+      - uses: dtolnay/rust-toolchain@1.101.0
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+          workspaces: |
+            crates/shellferry-core
+            crates/shellferry-native
+            crates/shellferry-native -> target-update-test
+
+      - name: Test core
+        if: matrix.test
+        working-directory: crates/shellferry-core
+        run: cargo test --locked
+
+      - name: Test native
+        if: matrix.test
+        working-directory: crates/shellferry-native
+        run: cargo test --locked
+
+      - name: Build native (release)
+        working-directory: crates/shellferry-native
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      # Unit tests never open the window, so a crash at launch would pass them.
+      - name: Start the app
+        if: matrix.test
+        shell: bash
+        env:
+          ZED_ALLOW_EMULATED_GPU: 1
+        run: |
+          run=""
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y xvfb mesa-vulkan-drivers
+            run="xvfb-run -a"
+          fi
+          $run crates/shellferry-native/target/${{ matrix.target }}/release/shellferry-native > start.log 2>&1 &
+          pid=$!
+          sleep 20
+          cat start.log
+          kill -0 $pid
+          if grep -q panicked start.log; then exit 1; fi
+          kill $pid || true
+          # On Linux $pid is xvfb-run: the app outlives it and keeps the single-instance lock.
+          if [ "$RUNNER_OS" = Linux ]; then pkill -f release/shellferry-native || true; fi
+
+      - name: Read the version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' crates/shellferry-native/Cargo.toml | head -n 1)
+          test -n "$version"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "gpui-v$version" ]; then
+            echo "::error::The tag does not match version $version in Cargo.toml"; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # None of the packages is code-signed.
+      - name: Package for Windows
+        if: runner.os == 'Windows'
+        working-directory: crates/shellferry-native
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # packaging/windows.iss reads the binary from target\release.
+          New-Item -ItemType Directory -Force dist, portable, target/release | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/shellferry-native.exe target/release/
+          Copy-Item target/release/shellferry-native.exe, ../../LICENSE portable/
+          Compress-Archive -Path portable/* -DestinationPath "dist/ShellFerry-Native-$env:VERSION-windows-x64-portable.zip"
+          choco install innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          & $iscc.FullName "/DAppVersion=$env:VERSION" packaging\windows.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package for macOS
+        if: runner.os == 'macOS'
+        working-directory: crates/shellferry-native
+        run: |
+          app="staging/ShellFerry Native.app/Contents"
+          mkdir -p "$app/MacOS" "$app/Resources" dist
+          cp target/${{ matrix.target }}/release/shellferry-native "$app/MacOS/"
+          cp ../../src-tauri/icons/icon.icns "$app/Resources/"
+          cp ../../LICENSE "$app/Resources/"
+          sed "s/@VERSION@/$VERSION/g" packaging/Info.plist > "$app/Info.plist"
+          plutil -lint "$app/Info.plist"
+          # An ad-hoc seal, not a signature: without it Apple silicon calls the download damaged.
+          codesign --force --sign - "staging/ShellFerry Native.app"
+          ln -s /Applications staging/Applications
+          hdiutil create -volname "ShellFerry Native" -srcfolder staging -ov -format UDZO "dist/ShellFerry-Native-$VERSION-${{ matrix.name }}.dmg"
+
+      - name: Package for Linux
+        if: runner.os == 'Linux'
+        working-directory: crates/shellferry-native
+        run: |
+          id=io.github.rzkfyn.shellferry.native
+          binary=target/${{ matrix.target }}/release/shellferry-native
+          mkdir -p dist
+          root=deb
+          install -Dm755 "$binary" "$root/usr/bin/shellferry-native"
+          install -Dm644 packaging/$id.desktop "$root/usr/share/applications/$id.desktop"
+          install -Dm644 ../../src-tauri/icons/128x128.png "$root/usr/share/icons/hicolor/128x128/apps/$id.png"
+          install -Dm644 ../../LICENSE "$root/usr/share/doc/shellferry-native/copyright"
+          mkdir -p "$root/DEBIAN"
+          printf '%s\n' \
+            'Package: shellferry-native' \
+            "Version: $VERSION" \
+            'Architecture: amd64' \
+            'Maintainer: ShellFerry <noreply@github.com>' \
+            'Section: net' \
+            'Priority: optional' \
+            'Depends: libc6, libgcc-s1, libfontconfig1, libfreetype6, libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libxcb1, libwayland-client0, libvulkan1, libasound2, libzstd1' \
+            'Description: SSH and SFTP client without a WebView' \
+            > "$root/DEBIAN/control"
+          dpkg-deb --root-owner-group --build "$root" "dist/shellferry-native_${VERSION}_amd64.deb"
+
+          tree="shellferry-native-$VERSION-linux-x64"
+          install -Dm755 "$binary" "$tree/shellferry-native"
+          install -Dm644 packaging/$id.desktop "$tree/$id.desktop"
+          install -Dm644 ../../src-tauri/icons/128x128.png "$tree/$id.png"
+          install -Dm644 ../../LICENSE "$tree/LICENSE"
+          tar -czf "dist/$tree.tar.gz" "$tree"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shellferry-native-${{ matrix.name }}
+          path: crates/shellferry-native/dist/*
+          if-no-files-found: error
+
+      - name: Check that the packaged binary cannot be redirected
+        shell: bash
+        run: |
+          binary=crates/shellferry-native/target/${{ matrix.target }}/release/shellferry-native
+          [ "$RUNNER_OS" = Windows ] && binary=$binary.exe
+          test -f "$binary"
+          if grep -a -q SHELLFERRY_UPDATE_ "$binary"; then
+            echo "::error::The packaged binary contains the update test switches"; exit 1
+          fi
+
+      # Everything below is after packaging, builds into its own folder and never runs for a tag,
+      # so the test build cannot get into a release.
+      - uses: oven-sh/setup-bun@v2
+        if: matrix.test && github.ref_type != 'tag'
+
+      - name: Build the update test binary
+        if: matrix.test && github.ref_type != 'tag'
+        working-directory: crates/shellferry-native
+        run: cargo build --release --locked --features update-test --target ${{ matrix.target }} --target-dir target-update-test
+
+      - name: Update the installed app end to end
+        if: matrix.test && github.ref_type != 'tag'
+        working-directory: crates/shellferry-native
+        shell: bash
+        env:
+          ZED_ALLOW_EMULATED_GPU: 1
+          TEST_BINARY: target-update-test/${{ matrix.target }}/release/shellferry-native${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            # Not xvfb-run: the display must outlive the first process of the app.
+            # :99 may still be held by the xvfb-run of the launch check.
+            # -noreset: it otherwise restarts when the app, its only client, quits.
+            Xvfb :98 -noreset >/dev/null 2>&1 &
+            export DISPLAY=:98
+            sleep 2
+          fi
+          bun packaging/update-e2e.ts
+
+  release:
+    needs: native
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'gpui-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shellferry-native-*
+          path: dist
+          merge-multiple: true
+
+      - uses: oven-sh/setup-bun@v2
+
+      # Installed before the step that holds the key, which then downloads nothing.
+      - run: bun add --global @tauri-apps/cli@2.11.4
+
+      - name: Sign the packages
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.NATIVE_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.NATIVE_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || [ -z "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]; then
+            echo "::error::The NATIVE_SIGNING_PRIVATE_KEY secrets are not set"; exit 1
+          fi
+          for file in dist/*-setup.exe dist/*-macos-arm64.dmg dist/*-macos-x64.dmg dist/*.tar.gz; do
+            tauri signer sign "$file"
+            test -s "$file.sig"
+          done
+
+      - name: Draft the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="ShellFerry Native v${GITHUB_REF_NAME#gpui-v}"
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft --prerelease --latest=false --title "$title" --notes "$title"
+
+  tauri:
+    needs: changes
+    if: needs.changes.outputs.build == 'true' && github.ref_type != 'tag'
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [windows-latest, ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # tauri::generate_context! needs the folder; the frontend itself is not built here.
+      - name: Placeholder frontend
+        shell: bash
+        run: mkdir -p dist
+
+      - name: Check
+        working-directory: src-tauri
+        run: cargo check --locked --all-targets
+
+      - name: Test
+        working-directory: src-tauri
+        run: cargo test --locked

@@ -17,6 +17,10 @@ const intentionalDisconnects = new Set<string>();
 const reconnectAttemptsMap = new Map<string, number>();
 const reconnectTimerMap = new Map<string, any>();
 const inFlightConnections = new Map<string, Promise<string>>();
+/** When a session last connected. A connection that drops within STABLE_MS keeps the attempt count,
+ * or a login shell that exits at once would be retried every second for ever. */
+const connectedAtMap = new Map<string, number>();
+const STABLE_MS = 30_000;
 const inFlightReconnects = new Map<string, Promise<void>>();
 
 const lowMemoryCleanups = new Set<() => void>();
@@ -73,6 +77,12 @@ function emitTerminalNotice(sessionId: string, message: string) {
 async function attemptAutoReconnect(sessionId: string) {
   const session = useSessionStore.getState().activeSessions.find((s) => s.id === sessionId);
   if (!session || intentionalDisconnects.has(sessionId)) return;
+
+  const connectedAt = connectedAtMap.get(sessionId);
+  connectedAtMap.delete(sessionId);
+  if (connectedAt !== undefined && Date.now() - connectedAt >= STABLE_MS) {
+    reconnectAttemptsMap.delete(sessionId);
+  }
 
   const currentAttempt = (reconnectAttemptsMap.get(sessionId) || 0) + 1;
   const maxAttempts = 5;
@@ -208,7 +218,7 @@ function performReconnect(id: string): Promise<void> {
         return;
       }
 
-      reconnectAttemptsMap.delete(id);
+      connectedAtMap.set(id, Date.now());
       emitTerminalNotice(id, '\r\n\x1b[32m[ShellFerry: Connection restored successfully!]\x1b[0m\r\n');
 
       // Restore this session's own remote SFTP directory if recorded
@@ -408,9 +418,13 @@ export const useSessionStore = create<SessionState>((set) => ({
   },
 
   reconnectSession: async (id) => {
+    reconnectAttemptsMap.delete(id);
+    // Automatic attempts that were under way go on if this one fails.
+    const waiting = reconnectTimerMap.has(id) && !inFlightReconnects.has(id);
     try {
       await performReconnect(id);
     } catch {
+      if (waiting) attemptAutoReconnect(id);
       // Error and disconnected status are already recorded in store state.
       // Manual reconnect callers should not produce unhandled promise rejections.
     }
@@ -423,6 +437,7 @@ export const useSessionStore = create<SessionState>((set) => ({
       reconnectTimerMap.delete(id);
     }
     reconnectAttemptsMap.delete(id);
+    connectedAtMap.delete(id);
 
     const unlisten = sessionListeners.get(id);
     if (unlisten) {
