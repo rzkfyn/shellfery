@@ -419,9 +419,12 @@ export const useSessionStore = create<SessionState>((set) => ({
 
   reconnectSession: async (id) => {
     reconnectAttemptsMap.delete(id);
+    // Automatic attempts that were under way go on if this one fails.
+    const waiting = reconnectTimerMap.has(id) && !inFlightReconnects.has(id);
     try {
       await performReconnect(id);
     } catch {
+      if (waiting) attemptAutoReconnect(id);
       // Error and disconnected status are already recorded in store state.
       // Manual reconnect callers should not produce unhandled promise rejections.
     }

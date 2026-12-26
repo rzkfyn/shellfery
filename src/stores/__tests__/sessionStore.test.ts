@@ -328,6 +328,14 @@ describe('Session Reconnect & Listener Lifecycle Fixes', () => {
       await vi.advanceTimersByTimeAsync(30_000);
       drop();
       expect(attempts()).toBe('1234511');
+
+      // Retry Now while waiting, server still down: automatic attempts go on.
+      vi.mocked(tauriApi.sshConnect).mockRejectedValueOnce(new Error('Connection refused'));
+      await useSessionStore.getState().reconnectSession('s-loop');
+      expect(attempts()).toBe('12345111');
+      expect(status()).toBe('reconnecting');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(status()).toBe('connected');
     } finally {
       await useSessionStore.getState().disconnectSession('s-loop');
       vi.useRealTimers();

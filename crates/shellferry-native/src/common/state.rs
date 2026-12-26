@@ -208,14 +208,17 @@ pub fn connect<V: 'static>(
     });
 }
 
-/// Reconnect button: tries once, now, instead of waiting for the next automatic attempt.
+/// Reconnect button: tries now. If automatic attempts were under way they go on after a failure,
+/// counted afresh; otherwise it tries just once.
 pub fn reconnect(id: &str, cx: &mut App) {
+    let mut waiting = false;
     update(cx, |state| {
         if let Some(retry) = state.retries.get_mut(id) {
             retry.attempts = 0;
+            waiting = retry.timer.is_some();
         }
     });
-    retry_now(id.to_string(), false, cx);
+    retry_now(id.to_string(), waiting, cx);
 }
 
 /// The core reported an unexpected end. Retries up to `MAX_ATTEMPTS` times with growing delays.
