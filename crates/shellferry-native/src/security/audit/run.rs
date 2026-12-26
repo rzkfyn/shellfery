@@ -30,6 +30,15 @@ pub enum Update {
     Done(Result<Box<Saved>, String>),
 }
 
+/// `os` is empty where there is no POSIX shell to say it.
+fn supported(os: &str, uid: &str) -> Result<(), String> {
+    if os == "Linux" && !uid.is_empty() {
+        Ok(())
+    } else {
+        Err("This server is not supported. Security checks need Linux.".into())
+    }
+}
+
 /// Reads until the script ends or `line` returns false.
 fn collect(
     exec: &mut Exec,
@@ -129,9 +138,7 @@ pub fn check(
             .to_string()
     };
     let (uid, sudo) = (value("uid"), value("sudo"));
-    if uid.is_empty() {
-        return Err("This server did not run the check. It needs a POSIX shell.".into());
-    }
+    supported(&value("os"), &uid)?;
     let root = uid == "0";
 
     let mut password = None;
@@ -192,4 +199,22 @@ pub fn check(
         lines,
         ..Saved::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::supported;
+
+    #[test]
+    fn only_linux_is_checked() {
+        assert!(supported("Linux", "1000").is_ok());
+        for (os, uid) in [
+            ("FreeBSD", ""),
+            ("Darwin", ""),
+            ("", ""),
+            ("MINGW64_NT", ""),
+        ] {
+            assert!(supported(os, uid).unwrap_err().contains("not supported"));
+        }
+    }
 }
