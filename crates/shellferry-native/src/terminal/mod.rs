@@ -7,6 +7,7 @@ mod emulator;
 mod find;
 mod history;
 mod input;
+mod keymap;
 mod keys;
 mod layout;
 mod links;
@@ -16,6 +17,7 @@ mod pane;
 mod screen;
 mod scrollbar;
 mod search;
+mod select;
 mod sessions;
 
 use std::time::Duration;
@@ -23,6 +25,7 @@ use std::time::Duration;
 use shellferry_core::ssh::ConnectOptions;
 
 pub use history::HistoryPanel;
+pub use keymap::{display as display_chord, Command, Preset, SHORTCUTS};
 pub use pane::TerminalPane;
 pub use sessions::open_output;
 

@@ -27,11 +27,12 @@ pub use dashboard::Dashboard;
 pub use header::Header;
 pub use status_bar::StatusBar;
 
-use crate::common::state::{AppState, Panel};
+use crate::common::state::{self, AppState, Panel, Session};
+use crate::terminal::{Command, Preset, SHORTCUTS};
 
 const REPO_URL: &str = "https://github.com/rzkfyn/openterm";
 
-gpui_kit::actions!(shellferry_shell, [OpenSettings]);
+gpui_kit::actions!(shellferry_shell, [OpenSettings, NextTab, PreviousTab]);
 
 #[derive(Default)]
 struct Locked(bool);
@@ -61,6 +62,54 @@ fn close_security(state: &mut AppState) {
     }
 }
 
+/// The tab `by` places from the active one, wrapping around. From the dashboard, the first or
+/// the last.
+fn tab_after(sessions: &[Session], active: Option<&str>, by: isize) -> Option<String> {
+    let count = sessions.len() as isize;
+    let next = match sessions.iter().position(|s| Some(s.id()) == active) {
+        Some(at) => at as isize + by,
+        None if by > 0 => 0,
+        None => -1,
+    };
+    let found = sessions.get(next.checked_rem_euclid(count)? as usize)?;
+    Some(found.id().to_string())
+}
+
+fn switch_tab(by: isize, window: AnyWindowHandle, cx: &mut App) {
+    // The window is busy dispatching the key.
+    cx.defer(move |cx| {
+        let _ = window.update(cx, |_, window, cx| {
+            if locked(cx) || window.has_active_dialog(cx) || window.has_active_sheet(cx) {
+                return;
+            }
+            let state = state::read(cx);
+            let Some(id) = tab_after(&state.sessions, state.active.as_deref(), by) else {
+                return;
+            };
+            state::update(cx, |s| {
+                close_security(s);
+                s.active = Some(id);
+            });
+        });
+    });
+}
+
+/// Bound for the whole window, so they work wherever the focus is.
+fn bind_tab_switching(window: AnyWindowHandle, cx: &mut App) {
+    for shortcut in SHORTCUTS {
+        // The same on every preset.
+        for chord in shortcut.chords(Preset::Linux) {
+            cx.bind_keys([match shortcut.command {
+                Command::NextTab => KeyBinding::new(chord, NextTab, None),
+                Command::PreviousTab => KeyBinding::new(chord, PreviousTab, None),
+                _ => continue,
+            }]);
+        }
+    }
+    cx.on_action(move |_: &NextTab, cx| switch_tab(1, window, cx));
+    cx.on_action(move |_: &PreviousTab, cx| switch_tab(-1, window, cx));
+}
+
 /// Launch-time work, started by the header because `main.rs` belongs to the skeleton.
 fn start(window: &mut Window, cx: &mut App) {
     // KeyBinding::new panics on GPUI's secondary- prefix.
@@ -81,7 +130,38 @@ fn start(window: &mut Window, cx: &mut App) {
             });
         });
     });
+    bind_tab_switching(window.window_handle(), cx);
     update::init(cx);
     // Not before the window root exists.
     window.defer(cx, first_launch::run);
+}
+
+#[cfg(test)]
+mod tests {
+    use shellferry_core::models::{AuthType, SessionConfig};
+
+    use super::{tab_after, Session};
+
+    #[test]
+    fn tab_switching_wraps_around() {
+        let tabs = ["a", "b", "c"].map(|id| {
+            Session::new(SessionConfig {
+                id: Some(id.into()),
+                name: id.into(),
+                host: "example.invalid".into(),
+                port: 22,
+                username: "user".into(),
+                auth_type: AuthType::Password,
+                password: None,
+                private_key_path: None,
+                passphrase: None,
+            })
+        });
+        let go = |active, by| tab_after(&tabs, active, by);
+        assert_eq!(go(Some("c"), 1).as_deref(), Some("a"));
+        assert_eq!(go(Some("a"), -1).as_deref(), Some("c"));
+        assert_eq!(go(None, 1).as_deref(), Some("a"));
+        assert_eq!(go(None, -1).as_deref(), Some("c"));
+        assert_eq!(tab_after(&[], None, 1), None);
+    }
 }

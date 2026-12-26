@@ -2,6 +2,7 @@
 
 mod about;
 mod appearance;
+mod keyboard;
 mod security;
 mod sftp;
 mod terminal;
@@ -23,14 +24,16 @@ use crate::common::{connections, theme};
 pub enum Tab {
     Appearance,
     Terminal,
+    Keyboard,
     Sftp,
     Security,
     About,
 }
 
-const TABS: [(Tab, &str, IconName); 5] = [
+const TABS: [(Tab, &str, IconName); 6] = [
     (Tab::Appearance, "Appearance", IconName::Palette),
     (Tab::Terminal, "Terminal", IconName::Terminal),
+    (Tab::Keyboard, "Keyboard", IconName::Keyboard),
     (Tab::Sftp, "SFTP Explorer", IconName::FolderTree),
     (Tab::Security, "Security", IconName::Shield),
     (Tab::About, "About", IconName::Info),
@@ -222,6 +225,7 @@ impl Render for SettingsDialog {
         let content = match self.tab {
             Tab::Appearance => self.appearance(cx),
             Tab::Terminal => terminal::tab(cx),
+            Tab::Keyboard => keyboard::tab(cx),
             Tab::Sftp => self.sftp(cx),
             Tab::Security => security::tab(window, cx),
             Tab::About => about::tab(cx),

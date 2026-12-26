@@ -248,7 +248,7 @@ impl TerminalPane {
                     d.cursor_text()
                 }
             })
-            .key_context("Terminal")
+            .key_context(format!("Terminal keymap={}", input::preset(cx).name()).as_str())
             .track_focus(&self.focus)
             // Bound as actions so the window's focus navigation does not take them.
             .on_action(cx.listener(|this, _: &Tab, _, cx| this.send(b"\t", cx)))

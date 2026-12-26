@@ -170,6 +170,7 @@ impl ImportExport {
                             if conn.quick_commands.is_empty() {
                                 conn.quick_commands = old.quick_commands.clone();
                             }
+                            conn.original_key_codes |= old.original_key_codes;
                         }
                     }
                     Some(_) => conn.name = free_name(&conn.name, &taken),

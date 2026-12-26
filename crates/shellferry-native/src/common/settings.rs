@@ -39,6 +39,15 @@ pub enum FileEditor {
     Custom,
 }
 
+/// Which keyboard shortcuts the terminal uses. macOS always uses its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeymapChoice {
+    Auto,
+    Windows,
+    Linux,
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -58,6 +67,9 @@ pub struct Settings {
     pub file_double_click_action: DoubleClickAction,
     pub file_editor_type: FileEditor,
     pub custom_editor_command: String,
+    pub keymap: KeymapChoice,
+    /// macOS: Option sends ESC and the key instead of typing a character.
+    pub option_as_alt: bool,
     // The React app keeps these two outside its settings object.
     pub terminal_theme: String,
     /// Width of the terminal in split view, 20 to 80.
@@ -99,6 +111,8 @@ impl Default for Settings {
             file_double_click_action: DoubleClickAction::Transfer,
             file_editor_type: FileEditor::Builtin,
             custom_editor_command: String::new(),
+            keymap: KeymapChoice::Auto,
+            option_as_alt: false,
             terminal_theme: "midnight".into(),
             terminal_split_percent: 50.,
             theme_picked: false,

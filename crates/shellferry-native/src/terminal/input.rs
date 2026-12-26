@@ -4,15 +4,16 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::{Boundary, Column, Point as GridPoint, Side};
+use alacritty_terminal::index::{Column, Point as GridPoint, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::TermMode;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;
 use shellferry_core::ssh;
 
-use super::keys;
+use super::keymap::{self, Action, Command, Motion, Preset, Zoom};
 use super::pane::TerminalPane;
+use super::{keys, select};
 use crate::common::settings::{self, ViewMode};
 use crate::common::state::{self, Panel};
 
@@ -34,62 +35,65 @@ const DEFAULT_FONT_SIZE: f32 = 13.;
 
 pub fn bind_keys(cx: &mut App) {
     let context = Some("Terminal");
+    // Bound so the window's focus navigation does not take them.
     cx.bind_keys([
         KeyBinding::new("tab", Tab, context),
         KeyBinding::new("shift-tab", BackTab, context),
-        KeyBinding::new("ctrl-shift-c", Copy, context),
-        KeyBinding::new("ctrl-shift-v", Paste, context),
-        KeyBinding::new("ctrl-v", Paste, context),
-        KeyBinding::new("ctrl-shift-a", SelectAll, context),
-        KeyBinding::new("ctrl-f", FindText, context),
     ]);
-    if cfg!(target_os = "macos") {
-        cx.bind_keys([
-            KeyBinding::new("cmd-c", Copy, context),
-            KeyBinding::new("cmd-v", Paste, context),
-            KeyBinding::new("cmd-shift-a", SelectAll, context),
-            KeyBinding::new("cmd-f", FindText, context),
-        ]);
+    // The unconditional shortcuts are bound so the context menu shows them; `on_key` does the
+    // rest. Each preset has its own context, so changing the setting applies at once.
+    for preset in Preset::ALL {
+        let context = format!("Terminal && keymap == {}", preset.name());
+        let context = Some(context.as_str());
+        for shortcut in keymap::SHORTCUTS {
+            // Last bound is the one a menu shows.
+            let chords: Vec<_> = shortcut.chords(preset).collect();
+            for chord in chords.into_iter().rev() {
+                cx.bind_keys([match shortcut.command {
+                    Command::Copy => KeyBinding::new(chord, Copy, context),
+                    Command::Paste => KeyBinding::new(chord, Paste, context),
+                    Command::SelectAll => KeyBinding::new(chord, SelectAll, context),
+                    Command::Find => KeyBinding::new(chord, FindText, context),
+                    _ => continue,
+                }]);
+            }
+        }
     }
 }
 
-fn zoom(to: impl FnOnce(f32) -> f32, cx: &mut App) {
+pub fn preset(cx: &App) -> Preset {
+    Preset::current(settings::get(cx).keymap)
+}
+
+fn zoom(to: Zoom, cx: &mut App) {
     let size = settings::get(cx).font_size;
-    let next = to(size).clamp(9., 28.);
+    let next = match to {
+        Zoom::In => size + 1.,
+        Zoom::Out => size - 1.,
+        Zoom::Reset => DEFAULT_FONT_SIZE,
+    }
+    .clamp(9., 28.);
     if next != size {
         settings::update(cx, |s| s.font_size = next);
     }
 }
 
-/// What Ctrl/Cmd with this key does to the font size.
-fn zoom_key(key: &str) -> Option<fn(f32) -> f32> {
-    match key {
-        "=" | "+" => Some(|size| size + 1.),
-        "-" | "_" => Some(|size| size - 1.),
-        "0" => Some(|_| DEFAULT_FONT_SIZE),
-        _ => None,
-    }
-}
-
 impl TerminalPane {
-    /// Ctrl+F and zoom while the terminal is on screen but something else has the keyboard.
-    /// Keys an element or a binding already handled do not get here (the terminal and the file
-    /// panes consume theirs).
+    /// Find and zoom while the terminal is on screen but something else has the keyboard. Keys
+    /// an element or a binding already handled do not get here (the terminal and the file panes
+    /// consume theirs).
     pub fn window_shortcut(
         &mut self,
         event: &KeystrokeEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let m = event.keystroke.modifiers;
         let typing = event.context_stack.iter().any(|c| c.contains("Input"));
         let state = state::read(cx);
         let visible = state.active.is_some()
             && state.view != ViewMode::Sftp
             && state.panel != Some(Panel::Security);
         if event.action.is_some()
-            || !(m.control || m.platform)
-            || m.alt
             || typing
             || !visible
             || window.has_active_dialog(cx)
@@ -97,11 +101,10 @@ impl TerminalPane {
         {
             return;
         }
-        let key = event.keystroke.key.as_str();
-        if let Some(to) = zoom_key(key) {
-            zoom(to, cx);
-        } else if key == "f" {
-            self.open_find(window, cx);
+        match keymap::lookup(preset(cx), &event.keystroke) {
+            Some(Command::Zoom(to)) => zoom(to, cx),
+            Some(Command::Find | Command::FindAtPrompt) => self.open_find(window, cx),
+            _ => {}
         }
     }
 
@@ -179,73 +182,56 @@ impl TerminalPane {
         }
     }
 
-    /// Shift+Arrow selects without sending anything to the program.
-    fn extend_selection(&mut self, key: &str, cx: &mut Context<Self>) {
+    /// Selects without sending anything to the program.
+    fn extend_selection(&mut self, motion: Motion, cx: &mut Context<Self>) {
         let Some(emulator) = self.emulator(cx) else {
             return;
         };
         let term = &mut emulator.lock().term;
-        let (anchor, mut active) = self.keyboard_selection.unwrap_or_else(|| {
-            match term.selection.as_ref().and_then(|s| s.to_range(term)) {
-                Some(range) => (range.start, range.end.add(term, Boundary::Grid, 1)),
-                None => (term.grid().cursor.point, term.grid().cursor.point),
-            }
-        });
-        active = match key {
-            "left" => active.sub(term, Boundary::Grid, 1),
-            "right" => active.add(term, Boundary::Grid, 1),
-            "up" => active.sub(term, Boundary::Grid, term.columns()),
-            _ => active.add(term, Boundary::Grid, term.columns()),
-        };
-        self.keyboard_selection = Some((anchor, active));
-        let (from, to) = (anchor.min(active), anchor.max(active));
-        term.selection = (from != to).then(|| {
-            let mut selection = Selection::new(SelectionType::Simple, from, Side::Left);
-            selection.update(to.sub(term, Boundary::Grid, 1), Side::Right);
-            selection
-        });
-        term.scroll_to_point(active);
+        self.keyboard_selection = Some(select::extend(term, self.keyboard_selection, motion));
         cx.notify();
     }
 
-    pub fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let k = &event.keystroke;
-        let m = k.modifiers;
-        let key = k.key.as_str();
-        let command = m.control || m.platform;
-        let arrow = matches!(key, "left" | "right" | "up" | "down");
-        if arrow && m.shift && !command && !m.alt {
-            self.extend_selection(key, cx);
-        } else if let Some(to) = zoom_key(key).filter(|_| command && !m.alt) {
-            zoom(to, cx);
-        } else if command && key == "c" && self.copy(cx) {
-        } else if m.shift && key == "insert" {
-            self.paste_clipboard(cx);
-        } else if m.shift && (key == "pageup" || key == "pagedown") {
-            let scroll = if key == "pageup" {
-                Scroll::PageUp
-            } else {
-                Scroll::PageDown
-            };
-            if let Some(emulator) = self.emulator(cx) {
-                emulator.lock().term.scroll_display(scroll);
-                cx.notify();
+    fn scroll_page(&mut self, scroll: Scroll, cx: &mut Context<Self>) {
+        if let Some(emulator) = self.emulator(cx) {
+            emulator.lock().term.scroll_display(scroll);
+            cx.notify();
+        }
+    }
+
+    fn key_state(&self, cx: &App) -> keymap::State {
+        let original_keys = state::read(cx)
+            .active_session()
+            .is_some_and(|s| s.original_key_codes);
+        let mut key_state = keymap::State {
+            original_keys,
+            option_as_alt: settings::get(cx).option_as_alt,
+            ..Default::default()
+        };
+        if let Some(emulator) = self.emulator(cx) {
+            let term = &emulator.lock().term;
+            key_state.full_screen = term.mode().contains(TermMode::ALT_SCREEN);
+            key_state.app_cursor = term.mode().contains(TermMode::APP_CURSOR);
+            key_state.has_selection = term.selection.as_ref().is_some_and(|s| !s.is_empty());
+        }
+        key_state
+    }
+
+    pub fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match keymap::resolve(preset(cx), &event.keystroke, self.key_state(cx)) {
+            Action::Copy => {
+                self.copy(cx);
             }
-        } else if m.platform {
-            return;
-        } else {
-            if arrow && self.keyboard_selection.take().is_some() {
-                if let Some(emulator) = self.emulator(cx) {
-                    emulator.lock().term.selection = None;
-                    cx.notify();
-                }
-            }
-            let app_cursor = self.mode(cx).contains(TermMode::APP_CURSOR);
-            match keys::encode(key, m.control, m.alt, m.shift, app_cursor) {
-                Some(bytes) => self.send(&bytes, cx),
-                // Not ours: let it reach text input (WM_CHAR, IME).
-                None => return,
-            }
+            Action::Paste => self.paste_clipboard(cx),
+            Action::SelectAll => self.select_all(cx),
+            Action::Find => self.open_find(window, cx),
+            Action::Zoom(to) => zoom(to, cx),
+            Action::Select(motion) => self.extend_selection(motion, cx),
+            Action::PageUp => self.scroll_page(Scroll::PageUp, cx),
+            Action::PageDown => self.scroll_page(Scroll::PageDown, cx),
+            Action::Send(bytes) => self.send(&bytes, cx),
+            // Not ours: let it reach text input (WM_CHAR, IME).
+            Action::Text | Action::Ignore => return,
         }
         cx.stop_propagation();
     }
