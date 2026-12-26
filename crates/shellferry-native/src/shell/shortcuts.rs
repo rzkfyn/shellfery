@@ -110,6 +110,11 @@ impl Render for Shortcuts {
                     .gap_5()
                     .children((preset != Preset::Mac).then(|| keymap_choices(choice)))
                     .child(group("Terminal", table(false), cx))
+                    .child(
+                        div()
+                            .text_color(rgb(widgets::ui(cx).text_dim))
+                            .child("Full-screen apps such as vim and tmux receive the select, word and line keys themselves."),
+                    )
                     .child(group("Files", files, cx))
                     .child(group("General", table(true), cx)),
             )

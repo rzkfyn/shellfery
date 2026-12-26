@@ -62,7 +62,7 @@ fn each_preset_maps_its_own_keys() {
         assert_eq!(press(preset, "ctrl-left", PROMPT), sent("\x1bb"));
         assert_eq!(press(preset, "ctrl-right", PROMPT), sent("\x1bf"));
         assert_eq!(press(preset, "home", PROMPT), sent("\x1b[H"));
-        assert_eq!(press(preset, "ctrl-backspace", PROMPT), sent("\x17"));
+        assert_eq!(press(preset, "ctrl-backspace", PROMPT), sent("\x1b\x7f"));
         assert_eq!(press(preset, "ctrl-delete", PROMPT), sent("\x1bd"));
         assert_eq!(press(preset, "shift-pageup", PROMPT), Action::PageUp);
         assert_eq!(press(preset, "alt-b", PROMPT), sent("\x1bb"));
@@ -95,7 +95,7 @@ fn each_preset_maps_its_own_keys() {
     assert_eq!(press(Mac, "cmd-left", PROMPT), sent("\x01"));
     assert_eq!(press(Mac, "cmd-right", PROMPT), sent("\x05"));
     assert_eq!(press(Mac, "cmd-backspace", PROMPT), sent("\x15"));
-    assert_eq!(press(Mac, "alt-backspace", PROMPT), sent("\x17"));
+    assert_eq!(press(Mac, "alt-backspace", PROMPT), sent("\x1b\x7f"));
     assert_eq!(press(Mac, "alt-delete", PROMPT), sent("\x1bd"));
     assert_eq!(press(Mac, "cmd-k", PROMPT), Action::Ignore);
 }

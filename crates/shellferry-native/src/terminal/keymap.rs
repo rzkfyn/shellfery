@@ -47,6 +47,8 @@ pub enum Motion {
     WordRight,
     RowStart,
     RowEnd,
+    BufferStart,
+    BufferEnd,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -153,6 +155,8 @@ pub const SHORTCUTS: &[Shortcut] = &[
     per("Select word right", C::Select(M::WordRight), "ctrl-shift-right", "ctrl-shift-right", "alt-shift-right"),
     per("Select to row start", C::Select(M::RowStart), "shift-home", "shift-home", "cmd-shift-left shift-home"),
     per("Select to row end", C::Select(M::RowEnd), "shift-end", "shift-end", "cmd-shift-right shift-end"),
+    per("Select to the top", C::Select(M::BufferStart), "ctrl-shift-home", "ctrl-shift-home", "cmd-shift-up"),
+    per("Select to the bottom", C::Select(M::BufferEnd), "ctrl-shift-end", "ctrl-shift-end", "cmd-shift-down"),
     per("Copy", C::Copy, "ctrl-shift-c ctrl-insert", "ctrl-shift-c ctrl-insert", "cmd-c"),
     per("Copy, while text is selected", C::CopySelection, "ctrl-c", "", ""),
     per("Paste", C::Paste, "ctrl-shift-v ctrl-v shift-insert", "ctrl-shift-v shift-insert", "cmd-v"),
@@ -282,7 +286,7 @@ fn at_prompt(edit: Edit, k: &Keystroke) -> Option<&'static [u8]> {
         Edit::LineStart if cmd => b"\x01",
         Edit::LineEnd if cmd => b"\x05",
         Edit::LineStart | Edit::LineEnd => return None,
-        Edit::DeleteWordLeft => b"\x17",
+        Edit::DeleteWordLeft => b"\x1b\x7f",
         Edit::DeleteWordRight => b"\x1bd",
         Edit::DeleteToLineStart => b"\x15",
     })

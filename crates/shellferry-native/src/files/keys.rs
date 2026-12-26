@@ -39,7 +39,6 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Rename", "f2"),
     ("Delete", "delete"),
     ("Copy files", secondary!("c")),
-    ("Context menu", "f10"),
     ("Editor: save", secondary!("s")),
     ("Editor: find", secondary!("f")),
     ("Editor: undo", secondary!("z")),
@@ -249,16 +248,6 @@ impl FilesPane {
                 if let Some(entry) = only {
                     self.open_entry(side, entry, window, cx);
                 }
-            }
-            // The keyboard menu acts on the cursor row.
-            "f10" | "menu" | "apps" => {
-                let order = pane.order();
-                let target = pane
-                    .selection
-                    .cursor_index(&order)
-                    .map(|at| order[at].to_string());
-                self.ui_mut(side).menu_target = target;
-                return;
             }
             _ => {
                 if m.secondary(cx) || m.alt || !on_list {

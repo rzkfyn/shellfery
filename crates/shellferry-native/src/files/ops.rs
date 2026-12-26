@@ -313,12 +313,12 @@ impl FilesPane {
 
     /// Puts real files on the clipboard, for pasting in the file manager of the OS.
     pub(super) fn copy_files(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) {
-        let selected: Vec<String> = self
-            .pane(side)
-            .selected()
-            .into_iter()
-            .map(|e| e.path)
-            .collect();
+        let selected = self.pane(side).selected();
+        if side == Side::Remote && selected.iter().any(|e| e.is_dir) {
+            let error = "Folders on a server cannot be copied. Download them instead.";
+            return self.report(side, error.into(), cx);
+        }
+        let selected: Vec<String> = selected.into_iter().map(|e| e.path).collect();
         if selected.is_empty() {
             return;
         }

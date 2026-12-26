@@ -109,6 +109,11 @@ impl<'a, T: EventListener> Grid<'a, T> {
                 .rev()
                 .find(|&cell| self.at(cell).0 != ' ')
                 .map_or(start, |cell| cell + 1),
+            Motion::BufferStart => 0,
+            Motion::BufferEnd => (0..self.end)
+                .rev()
+                .find(|&cell| self.at(cell).0 != ' ')
+                .map_or(from, |cell| cell + 1),
         }
     }
 }
@@ -240,5 +245,16 @@ mod tests {
         );
         // Waiting to wrap after the last column.
         assert_eq!(selected("12345678", &[RowStart]), ["12345678"]);
+    }
+
+    #[test]
+    fn to_the_top_and_to_the_last_text() {
+        use Motion::{BufferEnd, BufferStart};
+        let text = "ab\r\ncd\r\nef";
+        assert_eq!(selected(text, &[BufferStart]), ["ab\ncd\nef"]);
+        assert_eq!(
+            selected(&format!("{text}\x1b[2;1H"), &[BufferEnd]),
+            ["cd\nef"]
+        );
     }
 }
