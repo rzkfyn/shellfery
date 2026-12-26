@@ -114,6 +114,8 @@ jobs:
           kill -0 $pid
           if grep -q panicked start.log; then exit 1; fi
           kill $pid || true
+          # On Linux $pid is xvfb-run: the app outlives it and keeps the single-instance lock.
+          if [ "$RUNNER_OS" = Linux ]; then pkill -f release/shellferry-native || true; fi
 
       - name: Read the version
         shell: bash
