@@ -297,6 +297,18 @@ describe('updateChecker', () => {
   });
 
   describe('fetchReleasesList', () => {
+    it('keeps only v* tags, so native releases stay out of the changelog', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => [{ id: 2, tag_name: 'gpui-v0.1.0' }, { id: 1, tag_name: 'v0.8.7' }],
+        })
+      );
+      const releases = await fetchReleasesList(true);
+      expect(releases.map((r) => r.tagName)).toEqual(['v0.8.7']);
+    });
+
     const mockGithubReleases = [
       {
         id: 101,
