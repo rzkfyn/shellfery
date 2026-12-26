@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 use shellferry_core::models::SessionConfig;
@@ -17,6 +17,9 @@ use super::{connections, events, jobs};
 use crate::terminal;
 
 const MAX_ATTEMPTS: u32 = 5;
+/// A connection that lasted this long starts the count again. One that drops sooner does not: a
+/// login shell that exits at once would otherwise be tried every second for ever.
+const STABLE: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
@@ -94,6 +97,8 @@ pub struct AppState {
 #[derive(Default)]
 struct Retry {
     attempts: u32,
+    /// When the last attempt succeeded.
+    connected: Option<Instant>,
     connecting: bool,
     timer: Option<Task<()>>,
 }
@@ -205,6 +210,11 @@ pub fn connect<V: 'static>(
 
 /// Reconnect button: tries once, now, instead of waiting for the next automatic attempt.
 pub fn reconnect(id: &str, cx: &mut App) {
+    update(cx, |state| {
+        if let Some(retry) = state.retries.get_mut(id) {
+            retry.attempts = 0;
+        }
+    });
     retry_now(id.to_string(), false, cx);
 }
 
@@ -216,6 +226,15 @@ pub fn connection_lost(id: &str, cx: &mut App) {
         .is_some_and(|r| r.connecting || r.timer.is_some());
     if !busy {
         schedule_retry(id.to_string(), cx);
+    }
+}
+
+impl Retry {
+    fn next_attempt(&self) -> u32 {
+        match self.connected {
+            Some(since) if since.elapsed() >= STABLE => 1,
+            _ => self.attempts + 1,
+        }
     }
 }
 
@@ -231,7 +250,7 @@ fn schedule_retry(id: String, cx: &mut App) {
     if listed(&id, cx).is_none() {
         return;
     }
-    let attempt = read(cx).retries.get(&id).map_or(0, |r| r.attempts) + 1;
+    let attempt = read(cx).retries.get(&id).map_or(1, Retry::next_attempt);
     if attempt > MAX_ATTEMPTS {
         update(cx, |state| {
             state.retries.remove(&id);
@@ -263,6 +282,7 @@ fn schedule_retry(id: String, cx: &mut App) {
     update(cx, |state| {
         let retry = state.retries.entry(id).or_default();
         retry.attempts = attempt;
+        retry.connected = None;
         retry.timer = Some(timer);
     });
 }
@@ -340,7 +360,7 @@ fn finish(
             session.status = Status::Connected;
             let default_view = settings::get(cx).default_view_mode;
             update(cx, |state| {
-                state.retries.remove(&id);
+                state.retries.entry(id.clone()).or_default().connected = Some(Instant::now());
                 match state.sessions.iter_mut().find(|s| s.id() == id) {
                     // Keep what was edited meanwhile, and do not steal the active tab.
                     Some(existing) => {
@@ -398,7 +418,9 @@ pub fn disconnect(id: &str, cx: &mut App) {
 mod tests {
     use shellferry_core::models::{AuthType, SessionConfig};
 
-    use super::{retry_delay, AppState, Session, ViewMode, MAX_ATTEMPTS};
+    use std::time::Instant;
+
+    use super::{retry_delay, AppState, Retry, Session, ViewMode, MAX_ATTEMPTS, STABLE};
 
     #[test]
     fn retry_delays_double_up_to_sixteen_seconds() {
@@ -406,6 +428,18 @@ mod tests {
             .map(|n| retry_delay(n).as_secs())
             .collect();
         assert_eq!(delays, [1, 2, 4, 8, 16]);
+    }
+
+    #[test]
+    fn only_a_lasting_connection_starts_the_count_again() {
+        let mut retry = Retry {
+            attempts: 3,
+            connected: Some(Instant::now()),
+            ..Default::default()
+        };
+        assert_eq!(retry.next_attempt(), 4);
+        retry.connected = Instant::now().checked_sub(STABLE);
+        assert_eq!(retry.next_attempt(), 1);
     }
 
     fn session(id: &str) -> Session {
