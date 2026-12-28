@@ -1,5 +1,6 @@
-//! Selecting with the keyboard. A position is the gap before a cell, counted from the top of the
-//! scrollback, so a selection is the cells between two positions.
+//! Selecting with the keyboard, and where a mouse press starts. For the keyboard, a position is the
+//! gap before a cell, counted from the top of the scrollback, so a selection is the cells between
+//! two positions.
 
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
@@ -118,6 +119,21 @@ impl<'a, T: EventListener> Grid<'a, T> {
     }
 }
 
+/// The mouse button went down: extends the selection from where it began (the last plain click
+/// leaves an empty one), or starts a new one.
+pub fn press<T: EventListener>(
+    term: &mut Term<T>,
+    point: Point,
+    side: Side,
+    kind: SelectionType,
+    extend: bool,
+) {
+    match term.selection.as_mut().filter(|_| extend) {
+        Some(selection) => selection.update(point, side),
+        None => term.selection = Some(Selection::new(kind, point, side)),
+    }
+}
+
 /// Moves the loose end of the selection and returns both ends, fixed one first. `kept` is what the
 /// last call returned; without it the selection, or else the cursor, is where this starts.
 pub fn extend<T: EventListener>(
@@ -152,8 +168,15 @@ pub fn extend<T: EventListener>(
     let result = (point(anchor), point(active));
     let shown = grid.point(active.min(grid.end - 1));
     term.selection = ends.map(|(from, to)| {
-        let mut selection = Selection::new(SelectionType::Simple, from, Side::Left);
-        selection.update(to, Side::Right);
+        // From the fixed end, so that Shift+click extends from it too.
+        let ends = [(from, Side::Left), (to, Side::Right)];
+        let [fixed, loose] = if anchor < active {
+            [ends[0], ends[1]]
+        } else {
+            [ends[1], ends[0]]
+        };
+        let mut selection = Selection::new(SelectionType::Simple, fixed.0, fixed.1);
+        selection.update(loose.0, loose.1);
         selection
     });
     term.scroll_to_point(shown);
@@ -165,7 +188,7 @@ mod tests {
     use alacritty_terminal::vte::ansi::CursorShape;
     use shellferry_core::session::SessionManager;
 
-    use super::extend;
+    use super::*;
     use crate::terminal::emulator::{Emulator, GridSize, Options};
     use crate::terminal::keymap::Motion;
 
@@ -228,6 +251,35 @@ mod tests {
         kept = Some(extend(&mut emulator.term, kept, Motion::WordLeft));
         emulator.resize(GridSize { cols: 4, rows: 2 });
         extend(&mut emulator.term, kept, Motion::WordRight);
+    }
+
+    #[test]
+    fn shift_click_extends_from_the_last_click() {
+        let mut e = emulator("one\r\ntwo\r\nsix");
+        let simple = SelectionType::Simple;
+        let at = |line, column| Point::new(Line(line), Column(column));
+        press(&mut e.term, at(1, 0), Side::Left, simple, false);
+        assert_eq!(e.term.selection_to_string(), None);
+        // Output moves the clicked text into the scrollback; the start goes with it.
+        e.feed(b"\r\nten\r\nred\r\nsky\r\nend");
+        press(&mut e.term, at(2, 2), Side::Right, simple, true);
+        let text = |e: &Emulator| e.term.selection_to_string().unwrap_or_default();
+        assert_eq!(text(&e), "two\nsix\nten\nred\nsky");
+        // Again, now above the start: still the same start.
+        press(&mut e.term, at(-3, 1), Side::Left, simple, true);
+        assert_eq!(text(&e), "ne");
+        press(&mut e.term, at(0, 0), Side::Left, simple, false);
+        assert_eq!(text(&e), "");
+    }
+
+    #[test]
+    fn shift_click_keeps_the_fixed_end_of_a_keyboard_selection() {
+        let mut e = emulator("ab cd ef\x1b[1;6H");
+        extend(&mut e.term, None, Motion::WordLeft);
+        assert_eq!(e.term.selection_to_string().as_deref(), Some("cd"));
+        let first = Point::new(Line(0), Column(0));
+        press(&mut e.term, first, Side::Left, SelectionType::Simple, true);
+        assert_eq!(e.term.selection_to_string().as_deref(), Some("ab cd"));
     }
 
     #[test]

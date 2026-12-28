@@ -1,8 +1,10 @@
 //! Selection, links, scrolling and mouse reporting.
 
+use std::time::Duration;
+
 use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::index::{Column, Point as GridPoint, Side};
-use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::{viewport_to_point, TermMode};
 use gpui_kit::*;
 
@@ -10,7 +12,27 @@ use super::keys::{self, MouseCoding};
 use super::links;
 use super::paint::cell_at;
 use super::pane::TerminalPane;
+use super::select;
 use crate::common::settings;
+
+/// How often a drag past the top or bottom edge scrolls, and how far at most, as in xterm.
+const DRAG_SCROLL_INTERVAL: Duration = Duration::from_millis(50);
+const DRAG_SCROLL_LINES: f32 = 15.;
+/// The distance from the edge at which that speed is reached.
+const DRAG_SCROLL_REACH: Pixels = px(50.);
+
+/// Lines to scroll while the pointer is held at `y`: positive towards the history, 0 inside.
+fn drag_lines(y: Pixels, top: Pixels, bottom: Pixels) -> i32 {
+    let past = if y < top {
+        top - y
+    } else if y > bottom {
+        bottom - y
+    } else {
+        return 0;
+    };
+    let speed = (past / DRAG_SCROLL_REACH).clamp(-1., 1.);
+    (speed.signum() + speed * (DRAG_SCROLL_LINES - 1.)).round() as i32
+}
 
 /// The pointer in grid terms.
 #[derive(Clone, Copy)]
@@ -97,9 +119,42 @@ impl TerminalPane {
             3 => SelectionType::Lines,
             _ => SelectionType::Simple,
         };
-        emulator.lock().term.selection = Some(Selection::new(kind, hit.point, hit.side));
+        // While a program takes the mouse, Shift is what starts a selection, so it cannot extend one.
+        let extend = e.modifiers.shift && !mode.intersects(TermMode::MOUSE_MODE);
+        select::press(&mut emulator.lock().term, hit.point, hit.side, kind, extend);
         self.keyboard_selection = None;
-        self.selecting = true;
+        // Moves outside the terminal are not delivered to it, so a drag there is followed by time.
+        self.selecting = Some(cx.spawn_in(window, async move |this, cx| loop {
+            cx.background_executor().timer(DRAG_SCROLL_INTERVAL).await;
+            let alive = this.update_in(cx, |this, window, cx| {
+                this.drag_outside(window.mouse_position(), cx)
+            });
+            if alive.is_err() {
+                break;
+            }
+        }));
+        cx.notify();
+    }
+
+    fn drag_outside(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.bounds.contains(&position) {
+            return;
+        }
+        if let Some(emulator) = self.emulator(cx) {
+            let lines = drag_lines(position.y, self.bounds.top(), self.bounds.bottom());
+            emulator.lock().term.scroll_display(Scroll::Delta(lines));
+        }
+        self.drag_to(position, cx);
+    }
+
+    /// Moves the loose end of the selection to the pointer.
+    fn drag_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let (Some(hit), Some(emulator)) = (self.hit(position, cx), self.emulator(cx)) else {
+            return;
+        };
+        if let Some(s) = emulator.lock().term.selection.as_mut() {
+            s.update(hit.point, hit.side);
+        }
         cx.notify();
     }
 
@@ -117,13 +172,8 @@ impl TerminalPane {
             }
             return;
         }
-        if self.selecting && e.pressed_button == Some(MouseButton::Left) {
-            if let Some(emulator) = self.emulator(cx) {
-                if let Some(s) = emulator.lock().term.selection.as_mut() {
-                    s.update(hit.point, hit.side);
-                }
-                cx.notify();
-            }
+        if self.selecting.is_some() && e.pressed_button == Some(MouseButton::Left) {
+            self.drag_to(e.position, cx);
             return;
         }
         if reports(mode, e.modifiers)
@@ -154,7 +204,7 @@ impl TerminalPane {
             });
             self.report(button + modifier_bits(e.modifiers), true, hit, mode, cx);
         }
-        if !std::mem::take(&mut self.selecting) {
+        if self.selecting.take().is_none() {
             return;
         }
         let selected = self.emulator(cx).is_some_and(|emu| {
@@ -170,10 +220,7 @@ impl TerminalPane {
             }
             return;
         }
-        // A plain click leaves an empty selection behind; drop it.
-        if let Some(emulator) = self.emulator(cx) {
-            emulator.lock().term.selection = None;
-        }
+        // The empty selection a plain click leaves behind is where Shift+click extends from.
         if let Some(link) = &self.link {
             if self
                 .hit(e.position, cx)
@@ -221,5 +268,20 @@ impl TerminalPane {
                 cx.notify();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::px;
+
+    use super::drag_lines;
+
+    #[test]
+    fn a_drag_scrolls_only_past_the_edges_and_faster_further_out() {
+        let lines = |y: f32| drag_lines(px(y), px(100.), px(300.));
+        assert_eq!([100., 200., 300.].map(lines), [0, 0, 0]);
+        assert_eq!([99., 75., 50., -500.].map(lines), [1, 8, 15, 15]);
+        assert_eq!([301., 325., 350., 900.].map(lines), [-1, -8, -15, -15]);
     }
 }

@@ -40,7 +40,8 @@ pub struct TerminalPane {
     pub bounds: Bounds<Pixels>,
     pub marked: String,
     pub caret: (usize, usize),
-    pub selecting: bool,
+    /// Set while the button is held to select; the task scrolls when the pointer is outside.
+    pub selecting: Option<Task<()>>,
     pub keyboard_selection: Option<(GridPoint, GridPoint)>,
     /// (button, row, column) held down while the program takes the mouse.
     pub pressed: Option<(u8, usize, usize)>,
@@ -133,7 +134,7 @@ impl TerminalPane {
             bounds: Bounds::default(),
             marked: String::new(),
             caret: (0, 0),
-            selecting: false,
+            selecting: None,
             keyboard_selection: None,
             pressed: None,
             hovered: (0, 0),
@@ -167,6 +168,7 @@ impl TerminalPane {
                 self.find.reset();
                 self.commands.close();
                 self.link = None;
+                self.selecting = None;
                 self.keyboard_selection = None;
                 self.marked.clear();
             }
