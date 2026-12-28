@@ -2,7 +2,116 @@
 
 use super::*;
 
+/// Steps shown from a process up to the one that started it all.
+const ANCESTORS: usize = 12;
+
+/// What is known about each process, by pid.
+struct Processes<'a> {
+    /// User and command line.
+    running: BTreeMap<&'a str, (&'a str, &'a str)>,
+    parents: BTreeMap<&'a str, &'a str>,
+    programs: BTreeMap<&'a str, &'a str>,
+    /// Present but empty when nothing was open; missing when it could not be read.
+    files: BTreeMap<&'a str, Vec<&'a str>>,
+    connections: BTreeMap<&'a str, Vec<String>>,
+}
+
+impl<'a> Processes<'a> {
+    fn new(facts: &'a Facts) -> Self {
+        let pairs = |kind: &'a str| facts.all(kind).filter_map(|l| l.split_once('\t'));
+        let mut files: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for (pid, path) in pairs("fd") {
+            let open = files.entry(pid).or_default();
+            if !path.is_empty() {
+                open.push(path);
+            }
+        }
+        let mut connections: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for connection in facts.all("est").filter_map(parse_connection) {
+            for pid in connection.pids {
+                connections
+                    .entry(pid)
+                    .or_default()
+                    .push(format!("{} port {}", connection.address, connection.port));
+            }
+        }
+        Self {
+            running: facts
+                .all("proc")
+                .filter_map(|line| {
+                    let (pid, rest) = line.trim_start().split_once(char::is_whitespace)?;
+                    let (user, args) = rest.trim_start().split_once(char::is_whitespace)?;
+                    Some((pid, (user, args.trim())))
+                })
+                .collect(),
+            parents: pairs("parent").collect(),
+            programs: pairs("exe").collect(),
+            files,
+            connections,
+        }
+    }
+
+    fn label(&self, pid: &str) -> String {
+        let args = self.running.get(pid).map_or("", |p| p.1);
+        match args.split_whitespace().next() {
+            Some(program) => format!("{} ({pid})", base_name(program)),
+            None => format!("pid {pid}"),
+        }
+    }
+
+    /// The processes above this one, the oldest first.
+    fn started_by(&self, pid: &str) -> String {
+        let mut chain = Vec::new();
+        let mut pid = pid;
+        while let Some(parent) = self.parents.get(pid).copied() {
+            if matches!(parent, "" | "0") || chain.len() == ANCESTORS || chain.contains(&parent) {
+                break;
+            }
+            chain.push(parent);
+            pid = parent;
+        }
+        match chain[..] {
+            [] => "unknown".into(),
+            // Whatever loses its parent is handed to pid 1.
+            ["1"] => format!("{}, or a program that has ended", self.label("1")),
+            _ => {
+                let names: Vec<String> = chain.iter().rev().map(|p| self.label(p)).collect();
+                names.join(" > ")
+            }
+        }
+    }
+
+    /// The evidence, then who started the process and what it has open.
+    fn details(&self, pid: &str, evidence: &str) -> String {
+        let mut lines = vec![evidence.to_string(), String::new()];
+        lines.push(format!("Started by: {}", self.started_by(pid)));
+        if let Some((user, _)) = self.running.get(pid) {
+            lines.push(format!("User: {user}"));
+        }
+        if let Some(program) = self.programs.get(pid) {
+            lines.push(format!("Program file: {program}"));
+        }
+        match self.files.get(pid).map(Vec::as_slice) {
+            None => lines.push("Open files: could not be read".into()),
+            Some([]) => lines.push("Open files: none".into()),
+            Some(files) => {
+                lines.push("Open files:".into());
+                lines.extend(files.iter().map(|f| format!("  {f}")));
+            }
+        }
+        if let Some(connections) = self.connections.get(pid) {
+            lines.push("Connected to:".into());
+            lines.extend(connections.iter().take(20).map(|c| format!("  {c}")));
+            if connections.len() > 20 {
+                lines.push(format!("  and {} more", connections.len() - 20));
+            }
+        }
+        lines.join("\n")
+    }
+}
+
 pub(super) fn processes(out: &mut Out, facts: &Facts) {
+    let known = Processes::new(facts);
     for line in facts.all("proc") {
         let mut fields = line.split_whitespace();
         let (Some(pid), Some(user)) = (fields.next(), fields.next()) else {
@@ -17,15 +126,11 @@ pub(super) fn processes(out: &mut Out, facts: &Facts) {
                 WHY_PROCESS,
                 HOW_PROCESS,
                 inspect(pid),
-                args.clone(),
+                known.details(pid, &args),
             );
         }
         if args.starts_with('[') && args.ends_with(']') {
-            let program = facts
-                .all("exe")
-                .filter_map(|l| l.split_once('\t'))
-                .find(|(p, _)| *p == pid);
-            if let Some((_, program)) = program {
+            if let Some(program) = known.programs.get(pid) {
                 out.fix(
                     true,
                     "A program pretends to be part of the kernel",
@@ -33,7 +138,7 @@ pub(super) fn processes(out: &mut Out, facts: &Facts) {
                     WHY_PROCESS,
                     HOW_PROCESS,
                     inspect(pid),
-                    format!("{args} is really {program}"),
+                    known.details(pid, &format!("{args} is really {program}")),
                 );
             }
         }
@@ -51,7 +156,7 @@ pub(super) fn processes(out: &mut Out, facts: &Facts) {
                 WHY_PROCESS,
                 HOW_PROCESS,
                 inspect(pid),
-                format!("pid {pid}: {program}"),
+                known.details(pid, &format!("pid {pid}: {program}")),
             );
         } else if program.ends_with("(deleted)") {
             replaced.push(format!("pid {pid}: {program}"));
@@ -73,7 +178,7 @@ pub(super) fn processes(out: &mut Out, facts: &Facts) {
             "Only tampering tools hide processes.",
             HOW_PROCESS,
             inspect(pid),
-            args,
+            known.details(pid, args),
         );
     }
     for line in facts.all("ldpreload") {
@@ -90,7 +195,7 @@ pub(super) fn processes(out: &mut Out, facts: &Facts) {
                 "A preloaded library can change what a program does without changing the program.",
                 HOW_PROCESS,
                 inspect(pid),
-                value,
+                known.details(pid, value),
             );
         } else {
             out.info(
@@ -102,7 +207,7 @@ pub(super) fn processes(out: &mut Out, facts: &Facts) {
     }
 }
 
-pub(super) fn network(out: &mut Out, facts: &Facts, nopasswd_user: Option<&str>) {
+pub(super) fn network(out: &mut Out, facts: &Facts, client_ip: &str, nopasswd_user: Option<&str>) {
     let users: BTreeMap<&str, &str> = facts
         .all("proc")
         .filter_map(|line| {
@@ -178,12 +283,34 @@ pub(super) fn network(out: &mut Out, facts: &Facts, nopasswd_user: Option<&str>)
             line,
         );
     }
+    connections(out, facts, client_ip);
+}
+
+/// Who the server is talking to outside its own network.
+fn connections(out: &mut Out, facts: &Facts, client_ip: &str) {
+    let known = Processes::new(facts);
+    let listening: BTreeSet<u16> = facts
+        .all("port")
+        .filter_map(parse_port)
+        .filter(|p| p.protocol == "tcp")
+        .map(|p| p.port)
+        .collect();
+    let mut groups: BTreeMap<(&str, String, &str), usize> = BTreeMap::new();
     for line in facts.all("est") {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        let Some((address, port)) = fields.get(3).and_then(|a| split_address(a)) else {
+        let Some(connection) = parse_connection(line) else {
             continue;
         };
-        if public_ip(address) && matches!(port, 3333 | 4444 | 5555 | 7777 | 14444 | 14433 | 45700) {
+        let Connection { address, port, .. } = connection;
+        if !public_ip(address) {
+            continue;
+        }
+        let way = if listening.contains(&connection.local_port) {
+            format!("in, to port {}", connection.local_port)
+        } else {
+            format!("out, to port {port}")
+        };
+        *groups.entry((address, way, connection.name)).or_default() += 1;
+        if MINER_PORTS.contains(&port) && !listening.contains(&connection.local_port) {
             out.fix(
                 true,
                 "A connection to a port miners use",
@@ -191,8 +318,45 @@ pub(super) fn network(out: &mut Out, facts: &Facts, nopasswd_user: Option<&str>)
                 WHY_PROCESS,
                 HOW_PROCESS,
                 Some("sudo ss -tnp state established".into()),
-                line,
+                match connection.pids.first() {
+                    Some(pid) => known.details(pid, line),
+                    None => line.to_string(),
+                },
             );
         }
     }
+    if groups.is_empty() {
+        return;
+    }
+    let addresses: BTreeSet<&str> = groups.keys().map(|(address, ..)| *address).collect();
+    let mut rows: Vec<_> = groups.iter().collect();
+    rows.sort_by(|a, b| b.1.cmp(a.1));
+    let rows: Vec<String> = rows
+        .into_iter()
+        .map(|((address, way, name), n)| {
+            let name = if name.is_empty() {
+                "unknown program"
+            } else {
+                name
+            };
+            let mine = if *address == client_ip {
+                ", this computer"
+            } else {
+                ""
+            };
+            format!("{address}  {name}  {way}, {}{mine}", count(n, "connection"))
+        })
+        .collect();
+    out.info(
+        "Active connections",
+        format!(
+            "{} on the internet at the time of the check",
+            if addresses.len() == 1 {
+                "1 address".to_string()
+            } else {
+                format!("{} addresses", addresses.len())
+            }
+        ),
+        rows.join("\n"),
+    );
 }

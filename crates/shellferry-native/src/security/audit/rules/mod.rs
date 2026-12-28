@@ -204,7 +204,7 @@ pub fn analyze(facts: &Facts, client_ip: &str, nopasswd_user: Option<&str>) -> R
     accounts(&mut out, facts, &keys);
     cron(&mut out, facts);
     processes(&mut out, facts);
-    network(&mut out, facts, nopasswd_user);
+    network(&mut out, facts, client_ip, nopasswd_user);
     files(&mut out, facts);
     services(&mut out, facts);
     // A category with a readable source was looked at, even when nothing was in it.
