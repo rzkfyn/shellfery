@@ -1,5 +1,6 @@
-//! Selecting with the keyboard, and where a mouse press starts. For the keyboard, a position is the gap before a cell, counted from the top of the
-//! scrollback, so a selection is the cells between two positions.
+//! Selecting with the keyboard, and where a mouse press starts. For the keyboard, a position is the
+//! gap before a cell, counted from the top of the scrollback, so a selection is the cells between
+//! two positions.
 
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
