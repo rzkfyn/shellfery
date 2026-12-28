@@ -74,6 +74,34 @@ pub(super) fn split_address(text: &str) -> Option<(&str, u16)> {
     ))
 }
 
+/// An established connection as `ss` prints it without the state column.
+pub(super) struct Connection<'a> {
+    pub(super) local_port: u16,
+    pub(super) address: &'a str,
+    pub(super) port: u16,
+    /// Empty when this run may not see whose it is.
+    pub(super) name: &'a str,
+    pub(super) pids: Vec<&'a str>,
+}
+
+pub(super) fn parse_connection(line: &str) -> Option<Connection<'_>> {
+    let mut fields = line.split_whitespace();
+    let (_, local_port) = split_address(fields.nth(2)?)?;
+    let (address, port) = split_address(fields.next()?)?;
+    let users = line.split_once("users:").map_or("", |(_, users)| users);
+    Some(Connection {
+        local_port,
+        address,
+        port,
+        name: users.split('"').nth(1).unwrap_or_default(),
+        pids: users
+            .split("pid=")
+            .skip(1)
+            .filter_map(|rest| rest.split(',').next())
+            .collect(),
+    })
+}
+
 pub(super) fn listens_outside(address: &str) -> bool {
     !(address.starts_with("127.") || address == "::1")
 }
@@ -127,29 +155,33 @@ pub(super) fn base_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
+/// Ports mining pools and their proxies usually listen on.
+pub(super) const MINER_PORTS: [u16; 7] = [3333, 4444, 5555, 7777, 14444, 14433, 45700];
+
+pub(super) const MINERS: [&str; 14] = [
+    "xmrig",
+    "xmr-stak",
+    "kinsing",
+    "kdevtmpfsi",
+    "kthreaddi",
+    "minerd",
+    "cpuminer",
+    "nanominer",
+    "lolminer",
+    "nbminer",
+    "phoenixminer",
+    "xorddos",
+    "dofloo",
+    "gafgyt",
+];
+
 /// A miner or a shell wired to the network. Looks at whole words, so `ssh -i` is not `sh -i`.
 pub(super) fn suspicious_command(args: &str) -> bool {
-    const NAMES: [&str; 14] = [
-        "xmrig",
-        "xmr-stak",
-        "kinsing",
-        "kdevtmpfsi",
-        "kthreaddi",
-        "minerd",
-        "cpuminer",
-        "nanominer",
-        "lolminer",
-        "nbminer",
-        "phoenixminer",
-        "xorddos",
-        "dofloo",
-        "gafgyt",
-    ];
     let words: Vec<&str> = args.split_whitespace().collect();
     let lower = args.to_ascii_lowercase();
     let program = words.first().map(|w| base_name(w)).unwrap_or_default();
     let has = |flag: &str| words.iter().skip(1).any(|w| *w == flag);
-    NAMES.iter().any(|n| base_name_matches(&words, n))
+    MINERS.iter().any(|n| base_name_matches(&words, n))
         || lower.contains("stratum+")
         || lower.contains("/dev/tcp/")
         || lower.contains("/dev/udp/")

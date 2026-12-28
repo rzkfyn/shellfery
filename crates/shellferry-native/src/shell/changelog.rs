@@ -8,6 +8,7 @@ use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, Windo
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::self_update;
 use super::update::{self, Release};
 use super::widgets::{self, icon};
 
@@ -179,7 +180,9 @@ impl Render for Changelog {
         let state = update::read(cx);
         let releases = state.releases.clone();
         let checking = state.status == update::Status::Checking;
-        let failed = state.status == update::Status::Failed;
+        let failed = self_update::failure(cx).or_else(|| {
+            (state.status == update::Status::Failed).then(|| "Failed to check updates".into())
+        });
         let chosen = self
             .selected
             .as_ref()
@@ -246,6 +249,12 @@ impl Render for Changelog {
                 div()
                     .flex()
                     .gap_2()
+                    .children(self_update::label(cx).map(|label| {
+                        widgets::button("changelog-update")
+                            .primary()
+                            .label(label)
+                            .on_click(|_, window, cx| self_update::click(window, cx))
+                    }))
                     .child(
                         widgets::button("refresh")
                             .icon(icon(IconName::RefreshCw))
@@ -269,14 +278,9 @@ impl Render for Changelog {
             .flex_col()
             .h(widgets::dialog_height(window, 640.))
             .child(head)
-            .when(failed, |d| {
-                d.child(
-                    div()
-                        .px_5()
-                        .pt_3()
-                        .child(widgets::error_box("Failed to check updates", cx)),
-                )
-            })
+            .children(
+                failed.map(|message| div().px_5().pt_3().child(widgets::error_box(message, cx))),
+            )
             .child(
                 div()
                     .flex()

@@ -98,16 +98,32 @@ main() {
   s "Checking ports and processes"
   if has ss; then
     ss -tulpnH 2>/dev/null | each port
-    ss -tnpH state established 2>/dev/null | each est
+    # Connections inside the server would use up the limit.
+    est=$(ss -tnpH state established 2>/dev/null | awk '$4 !~ /^(127\.|\[::1\]|\[::ffff:127\.)/' | head -n 500)
+    [ -z "$est" ] || printf '%s\n' "$est" | each est 500
+    [ -n "$root" ] || x "Programs behind other users' connections" "Needs sudo. Run the full check."
   else
     x "Listening ports" "ss is not installed"
   fi
   ps -eo pid=,user:32=,args= 2>/dev/null | cut -c1-300 | each proc 800
+  ps -eo pid=,ppid= 2>/dev/null | awk '{print $1 "\t" $2}' | each parent 800
+  # "look": processes the rules may flag, whose open files are listed below. The rules decide;
+  # one too many here only costs a few lines.
+  look=; known=
   for p in /proc/[0-9]*; do
-    e=$(readlink "$p/exe" 2>/dev/null) && r exe "${p#/proc/}$T$e"
+    e=$(readlink "$p/exe" 2>/dev/null) || continue
+    n=${p#/proc/}; known="$known $n"
+    r exe "$n$T$e"
+    case $e in /tmp/*|/var/tmp/*|/dev/shm/*|/memfd:*) look="$look $n" ;; esac
   done
-  grep -lsa 'LD_PRELOAD=' /proc/[0-9]*/environ 2>/dev/null | head -n 10 | while IFS= read -r f; do
-    p=${f#/proc/}; r ldpreload "${p%/environ}$T$(tr '\0' '\n' < "$f" 2>/dev/null | grep -m 1 '^LD_PRELOAD=')"
+  for n in $(ps -eo pid=,args= 2>/dev/null | awk '$2 ~ /^\[/ {print $1}'); do
+    case "$known " in *" $n "*) look="$look $n" ;; esac
+  done
+  look="$look $(ps -eo pid=,args= 2>/dev/null | grep -iE 'xmrig|xmr-stak|kinsing|kdevtmpfsi|kthreaddi|minerd|cpuminer|nanominer|lolminer|nbminer|phoenixminer|xorddos|dofloo|gafgyt|stratum\+|/dev/(tcp|udp)/|(^|[ /])(nc|ncat|netcat|socat|curl|wget) ' | awk '{print $1}')"
+  look="$look $(printf '%s\n' "$est" | awk '$4 ~ /:(3333|4444|5555|7777|14444|14433|45700)$/' | grep -oE 'pid=[0-9]+' | cut -d= -f2)"
+  for f in $(grep -lsa 'LD_PRELOAD=' /proc/[0-9]*/environ 2>/dev/null | head -n 10); do
+    p=${f#/proc/}; look="$look ${p%/environ}"
+    r ldpreload "${p%/environ}$T$(tr '\0' '\n' < "$f" 2>/dev/null | grep -m 1 '^LD_PRELOAD=')"
   done
   listed=" $(ps -e -o pid= | tr -s ' \n' '  ') "
   for p in /proc/[0-9]*; do
@@ -115,7 +131,15 @@ main() {
     case $listed in *" $n "*) continue ;; esac
     c=$(tr '\0' ' ' 2>/dev/null < "$p/cmdline" | cut -c1-120)
     # Checked twice, so a process born in between is not accused.
-    [ -n "$c" ] && [ -z "$(ps -o pid= -p "$n")" ] && [ -d "$p" ] && r hidden "$n$T$c"
+    [ -n "$c" ] && [ -z "$(ps -o pid= -p "$n")" ] && [ -d "$p" ] || continue
+    r hidden "$n$T$c"; look="$n $look"
+    r parent "$n$T$(awk '/^PPid:/ {print $2}' "$p/status" 2>/dev/null)"
+  done
+  for n in $(printf '%s\n' $look | awk '!seen[$0]++' | head -n 40); do
+    [ -r "/proc/$n/fd" ] || continue
+    # The empty one says the list could be read, even with nothing in it.
+    r fd "$n$T"
+    for f in $(ls "/proc/$n/fd" 2>/dev/null | head -n 200); do readlink "/proc/$n/fd/$f"; done 2>/dev/null | grep '^/' | grep -vE '^/(proc/|dev/(null|zero|random|urandom|ptmx|tty|pts/))' | sort -u | cut -c1-200 | head -n 20 | sed "s/^/R${T}fd$T$n$T/"
   done
 
   ip link 2>/dev/null | grep -w PROMISC | cut -c1-200 | each promisc 5
